@@ -21,7 +21,7 @@ jobs:
     runs-on: ${{ matrix.info.os }}
     timeout-minutes: 18
     outputs:
-      executable: target/${{ matrix.info.target }}/release/anime-service
+      executable: target/${{ matrix.info.target }}/release/games-service
     strategy:
       fail-fast: false
       matrix:
@@ -37,9 +37,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6.0.1
-
-      - name: Install Protoc
-        uses: arduino/setup-protoc@v3
 
       - name: Install Musl toolchain
         run: |
@@ -58,8 +55,8 @@ jobs:
         with:
           name: artifact ${{ matrix.info.target }}
           path: |
-            target/*/release/anime-service
-            target/*/release/anime-service.exe
+            target/*/release/games-service
+            target/*/release/games-service.exe
 
   publish:
     runs-on: ubuntu-latest
@@ -113,8 +110,8 @@ jobs:
       - name: Copy output files for Docker
         run: |
           mkdir -p exec/linux
-          cp "target/artifact x86_64-unknown-linux-musl/x86_64-unknown-linux-musl/release/anime-service" exec/linux/amd64
-          cp "target/artifact aarch64-unknown-linux-musl/aarch64-unknown-linux-musl/release/anime-service" exec/linux/arm64
+          cp "target/artifact x86_64-unknown-linux-musl/x86_64-unknown-linux-musl/release/games-service" exec/linux/amd64
+          cp "target/artifact aarch64-unknown-linux-musl/aarch64-unknown-linux-musl/release/games-service" exec/linux/arm64
 
       # Build and push Docker image with Buildx (don't push on PR)
       # https://github.com/docker/build-push-action
@@ -126,7 +123,7 @@ jobs:
           push: true
           provenance: false # Disable provenance to avoid unknown/unknown
           sbom: false       # Disable sbom to avoid unknown/unknown
-          file: ./CI.Dockerfile
+          file: ./Prod.Dockerfile
           platforms: linux/amd64,linux/arm64
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
