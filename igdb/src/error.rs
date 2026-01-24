@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use reqwest::header::InvalidHeaderValue;
 
 #[derive(Debug, thiserror::Error)]
@@ -17,3 +18,8 @@ pub enum Error {
     #[error("Failed to parse url: {0}")]
     Url(#[from] url::ParseError),
 }
+
+// TODO implement nested fields
+#[derive(Debug, thiserror::Error)]
+#[error("Nested fields are currently unsupported: {0}")]
+pub struct UnsupportedNestedField(pub Cow<'static, str>);

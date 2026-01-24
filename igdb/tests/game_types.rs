@@ -31,7 +31,7 @@ async fn game_types_all_fields_sorted_by_id_asc() {
 async fn game_types_core_fields_sorted_by_id_asc() {
     let igdb = common::setup();
     let builder = QueryBuilder::new()
-        .fields(GameType::core_fields())
+        .fields(GameType::core_fields()).expect("no nested fields")
         .sort_asc("id");
     let game_types = dbg!(igdb.game_types(Some(&builder)).await.unwrap());
     assert!(!game_types.is_empty());
@@ -41,7 +41,7 @@ async fn game_types_core_fields_sorted_by_id_asc() {
 async fn game_types_core_fields_sorted_by_id_desc() {
     let igdb = common::setup();
     let builder = QueryBuilder::new()
-        .fields(GameType::core_fields())
+        .fields(GameType::core_fields()).expect("no nested fields")
         .sort_desc("id");
     let game_types = dbg!(igdb.game_types(Some(&builder)).await.unwrap());
     assert!(!game_types.is_empty());

@@ -7,16 +7,19 @@ edition = "2024"
 workspace = true
 
 [dependencies]
-chrono = { workspace = true, features = ["serde"] }
+# Crate specific dependencies
 governor = "0.10.4"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "gzip", "brotli"] }
-rustc-hash = "2.1.1"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-thiserror = { workspace = true }
-tokio = { version = "1" }
-url = { workspace = true, features = ["serde"] }
-uuid = { version = "1", features = ["v4", "serde"] }
+reqwest = { version = "0.13", features = ["json", "gzip", "brotli"] }
+
+# Workspace dependencies
+chrono.workspace = true
+rustc-hash.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+url.workspace = true
+uuid.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 dotenv = "0.15.0"

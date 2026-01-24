@@ -1,3 +1,5 @@
+use std::io::Write;
+use std::path::PathBuf;
 use igdb::models::Game;
 use igdb::{Limit, QueryBuilder};
 
@@ -44,6 +46,7 @@ async fn games_core_fields_sorted_by_id_asc() {
     let igdb = common::setup();
     let builder = QueryBuilder::new()
         .fields(Game::core_fields())
+        .expect("no nested fields")
         .sort_asc("id");
     let games = dbg!(igdb.games(Some(&builder)).await.unwrap());
     assert!(!games.is_empty());
@@ -54,6 +57,7 @@ async fn games_core_fields_sorted_by_id_desc() {
     let igdb = common::setup();
     let builder = QueryBuilder::new()
         .fields(Game::core_fields())
+        .expect("no nested fields")
         .sort_desc("id");
     let games = dbg!(igdb.games(Some(&builder)).await.unwrap());
     assert!(!games.is_empty());
@@ -90,7 +94,9 @@ async fn games_released_core_fields_sorted_by_release_desc() {
     let now = chrono::Utc::now();
     let builder = QueryBuilder::new()
         .fields(Game::core_fields())
-        .fields(["summary"])
+        .expect("no nested fields")
+        .fields(&["summary"])
+        .expect("no nested fields")
         .filter(format!(
             "first_release_date < {} & game_type = (0,4,8,9)",
             now.timestamp()
@@ -101,3 +107,5 @@ async fn games_released_core_fields_sorted_by_release_desc() {
     println!("{}", games.len());
     assert!(!games.is_empty());
 }
+
+

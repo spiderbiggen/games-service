@@ -1,7 +1,7 @@
 use chrono::serde::ts_seconds_option::deserialize as ts_seconds_option;
 use chrono::{DateTime, Utc};
 use rustc_hash::FxHashMap;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fmt::Debug;
 use std::num::NonZeroU32;
@@ -16,7 +16,7 @@ pub(crate) struct AccessToken {
     pub(crate) expires_at: Instant,
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 pub struct GameId(pub NonZeroU32);
 
 impl Debug for GameId {
@@ -25,7 +25,7 @@ impl Debug for GameId {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 pub struct AgeRatingId(pub NonZeroU32);
 
 impl Debug for AgeRatingId {
@@ -34,7 +34,7 @@ impl Debug for AgeRatingId {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 pub struct AlterNativeNameId(pub NonZeroU32);
 
 impl Debug for AlterNativeNameId {
@@ -43,7 +43,7 @@ impl Debug for AlterNativeNameId {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 pub struct GameTypeId(pub u32);
 
 impl Debug for GameTypeId {
@@ -52,185 +52,206 @@ impl Debug for GameTypeId {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 pub struct Game {
     pub id: GameId,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub age_ratings: Vec<AgeRatingId>,
     /// Rating based on external critic scores
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub aggregated_rating: Option<f64>,
     /// Number of external critic scores
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub aggregated_rating_count: Option<u32>,
     /// AlternativeNames/properties/id
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub alternative_names: Vec<AlterNativeNameId>,
     /// Artwork/properties/id
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub artworks: Vec<u32>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bundles: Vec<u32>,
     /// GameType/properties/id
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub game_type: Option<u32>,
     /// Collection/properties/id
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub collections: Vec<u32>,
     /// Cover/properties/id
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub cover: Option<u32>,
     /// Date this was initially added to the IGDB database
-    #[serde(default, deserialize_with = "ts_seconds_option")]
+    #[serde(default, deserialize_with = "ts_seconds_option", skip_serializing_if = "Option::is_none")]
     pub created_at: Option<DateTime<Utc>>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dlcs: Vec<GameId>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub expanded_games: Vec<GameId>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub expansions: Vec<GameId>,
     /// ExternalGame/properties/id
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub external_games: Vec<u32>,
     /// The first release date for this game
-    #[serde(default, deserialize_with = "ts_seconds_option")]
+    #[serde(default, deserialize_with = "ts_seconds_option", skip_serializing_if = "Option::is_none")]
     pub first_release_date: Option<DateTime<Utc>>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub forks: Vec<GameId>,
     /// The main franchise
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub franchise: Option<Box<str>>,
     /// Other franchises the game belongs to
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub franchises: Vec<GameId>,
     /// The game engine used in this game
     ///
     /// GameEngine/properties/id
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub game_engines: Vec<u32>,
     /// Supported game localizations for this game. A region can have at most one game localization for a given game
     ///
     /// GameLocalization/properties/id
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub game_localizations: Vec<u32>,
     /// Modes of gameplay
     ///
     /// GameMode/properties/id
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub game_modes: Vec<u32>,
     /// Genres of the game
     ///
     /// Genre/properties/id
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub genres: Vec<u32>,
     /// Number of follows a game gets before release
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub hypes: Option<u32>,
     /// Company/properties/id
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub involved_companies: Vec<u32>,
     /// Keyword/properties/id
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keywords: Vec<u32>,
     /// LanguageSupport/properties/id
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub language_supports: Vec<u32>,
     /// MultiplayerMode/properties/id
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub multiplayer_modes: Vec<u32>,
     /// The name of the game
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<Box<str>>,
     /// If a DLC, expansion, or part of a bundle, this is the main game or bundle
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub parent_game: Option<GameId>,
     /// Platforms this game was released on
     ///
     /// Platform/properties/id
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub platforms: Vec<u32>,
     /// The main perspective of the player
     ///
     /// PlayerPerspectives/properties/id
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub player_perspectives: Vec<u32>,
     /// Ports of this game
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ports: Vec<GameId>,
     /// Average IGDB user ratings
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub rating: Option<f64>,
     /// Total number of IGDB user ratings
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub rating_count: Option<u32>,
     /// Release dates of this game
     ///
     /// ReleaseDate/properties/id
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub release_dates: Vec<u32>,
     /// Remakes of this game
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub remakes: Vec<GameId>,
     /// Remasters of this game
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub remasters: Vec<GameId>,
     /// Screenshots of this game
     ///
     /// Screenshots/properties/id
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub screenshots: Vec<u32>,
     /// Similar games
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub similar_games: Vec<u32>,
     /// A url-safe, unique, lower-case version of the name
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub slug: Option<Box<str>>,
     /// Standalone expansions of this game
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub standalone_expansions: Vec<GameId>,
     /// GameStatus/properties/id
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub game_status: Option<u32>,
     /// A short description of a games story
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub storyline: Option<Box<str>>,
     /// A description of the game
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub summary: Option<Box<str>>,
     /// Related entities in the IGDB database
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<u32>,
     /// Themes of the game
     ///
     /// Theme/properties/id
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub themes: Vec<u32>,
     /// Average rating based on both IGDB user and external critic scores
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub total_rating: Option<f64>,
     /// Total number of user and external critic scores
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub total_rating_count: Option<u32>,
     /// The last date this entry was updated in the IGDB database
-    #[serde(default, deserialize_with = "ts_seconds_option")]
+    #[serde(default, deserialize_with = "ts_seconds_option", skip_serializing_if = "Option::is_none")]
     pub updated_at: Option<DateTime<Utc>>,
     /// The website address (URL) of the item
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub url: Option<Url>,
     /// If a version, this is the main game
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub version_parent: Option<GameId>,
     /// Title of this version (i.e., Gold edition)
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub version_title: Option<Box<str>>,
     /// Videos of this game
     ///
     /// GameVideo/properties/id
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub videos: Vec<u32>,
     /// Websites associated with this game
     ///
     /// Website/properties/id
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub websites: Vec<u32>,
     /// Hash of the object
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub checksum: Option<Uuid>,
-    #[serde(flatten)]
+    #[serde(flatten, skip_serializing_if = "FxHashMap::is_empty")]
     pub extra: FxHashMap<String, Value>,
 }
 
 impl Game {
     #[must_use]
-    pub const fn core_fields() -> [&'static str; 6] {
-        [
+    pub const fn core_fields() -> &'static [&'static str] {
+        static FIELDS: &[&str] = &[
             "name",
             "slug",
             "url",
             "created_at",
             "updated_at",
             "checksum",
-        ]
+        ];
+        FIELDS
     }
 }
 
@@ -411,7 +432,7 @@ impl Debug for Game {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 pub struct GameType {
     pub id: GameTypeId,
     #[serde(rename = "type")]
@@ -425,8 +446,9 @@ pub struct GameType {
 
 impl GameType {
     #[must_use]
-    pub const fn core_fields() -> [&'static str; 4] {
-        ["type", "created_at", "updated_at", "checksum"]
+    pub const fn core_fields() -> &'static [&'static str] {
+        static FIELDS: &[&str] = &["type", "created_at", "updated_at", "checksum"];
+        FIELDS
     }
 }
 

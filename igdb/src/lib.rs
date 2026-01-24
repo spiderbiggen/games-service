@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::RwLock;
 
-use crate::error::{BuilderError, Error};
+use crate::error::{BuilderError, Error, UnsupportedNestedField};
 use crate::models::{AccessToken, Game, GameType};
 
 /// 4 requests per second
@@ -194,7 +194,7 @@ pub struct QueryBuilder {
     filter: Option<Cow<'static, str>>,
     limit: Option<Limit>,
     offset: Option<NonZeroU32>,
-    sort: Vec<Sort>,
+    sort: Option<Sort>,
     search: Option<SearchQuery>,
 }
 
@@ -211,16 +211,24 @@ impl QueryBuilder {
         self
     }
 
-    #[must_use]
-    pub fn fields(mut self, fields: impl IntoIterator<Item = &'static str>) -> Self {
+    pub fn fields(mut self, fields: &[&'static str]) -> Result<Self, UnsupportedNestedField> {
+        for field in fields {
+            if field.contains('.') {
+                return Err(UnsupportedNestedField(Cow::Borrowed(field)));
+            }
+        }
         self.fields.extend(fields);
-        self
+        Ok(self)
     }
 
-    #[must_use]
-    pub fn exclude(mut self, exclude: impl IntoIterator<Item = &'static str>) -> Self {
+    pub fn exclude(mut self, exclude: &[&'static str]) -> Result<Self, UnsupportedNestedField> {
+        for field in exclude {
+            if field.contains('.') {
+                return Err(UnsupportedNestedField(Cow::Borrowed(field)));
+            }
+        }
         self.exclude.extend(exclude);
-        self
+        Ok(self)
     }
 
     /// # Where clause
@@ -283,26 +291,18 @@ impl QueryBuilder {
 
     #[must_use]
     pub fn sort(mut self, field: &'static str, ascending: bool) -> Self {
-        self.sort.push(Sort { field, ascending });
+        self.sort = Some(Sort { field, ascending });
         self
     }
 
     #[must_use]
-    pub fn sort_asc(mut self, field: &'static str) -> Self {
-        self.sort.push(Sort {
-            field,
-            ascending: true,
-        });
-        self
+    pub fn sort_asc(self, field: &'static str) -> Self {
+        self.sort(field, true)
     }
 
     #[must_use]
-    pub fn sort_desc(mut self, field: &'static str) -> Self {
-        self.sort.push(Sort {
-            field,
-            ascending: false,
-        });
-        self
+    pub fn sort_desc(self, field: &'static str) -> Self {
+        self.sort(field, false)
     }
 
     #[must_use]
@@ -367,12 +367,8 @@ impl QueryBuilder {
             query.push(';');
         }
 
-        if !self.sort.is_empty() {
+        if let Some(sort) = self.sort {
             query.push_str("sort ");
-            for (index, sort) in self.sort.iter().enumerate() {
-                if index != 0 {
-                    query.push(',');
-                }
                 query.push_str(sort.field);
                 query.push(' ');
                 if sort.ascending {
@@ -380,7 +376,6 @@ impl QueryBuilder {
                 } else {
                     query.push_str("desc");
                 }
-            }
             query.push(';');
         }
 
@@ -392,8 +387,7 @@ impl QueryBuilder {
             }
             query.push('"');
             query.push_str(&search.query);
-            query.push('"');
-            query.push(';');
+            query.push_str(r#"";"#);
         }
 
         query
@@ -418,7 +412,9 @@ mod tests {
 
     #[test]
     fn query_builder_specific_fields() {
-        let builder = QueryBuilder::new().fields(["id", "name", "rating"]);
+        let builder = QueryBuilder::new()
+            .fields(&["id", "name", "rating"])
+            .expect("no nested fields");
         let query = builder.build();
         assert!(query.starts_with("fields "));
         assert!(query.contains("id"));
@@ -429,7 +425,9 @@ mod tests {
 
     #[test]
     fn query_builder_exclude_fields() {
-        let builder = QueryBuilder::new().exclude(["screenshots", "videos"]);
+        let builder = QueryBuilder::new()
+            .exclude(&["screenshots", "videos"])
+            .expect("no nested fields");
         let query = builder.build();
         assert!(query.starts_with("exclude "));
         assert!(query.contains("screenshots"));
@@ -504,8 +502,10 @@ mod tests {
     #[test]
     fn query_builder_complex_query() {
         let builder = QueryBuilder::new()
-            .fields(["id", "name", "rating"])
-            .exclude(["screenshots"])
+            .fields(&["id", "name", "rating"])
+            .expect("no nested fields")
+            .exclude(&["screenshots"])
+            .expect("no nested fields")
             .filter("rating > 80")
             .limit(Limit::new(50).unwrap())
             .offset(10)
@@ -525,7 +525,10 @@ mod tests {
 
     #[test]
     fn query_builder_all_fields_overrides_specific_fields() {
-        let builder = QueryBuilder::new().fields(["id", "name"]).all_fields();
+        let builder = QueryBuilder::new()
+            .fields(&["id", "name"])
+            .expect("no nested fields")
+            .all_fields();
         assert_eq!(builder.build(), "fields *;");
     }
 
