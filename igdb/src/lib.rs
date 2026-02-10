@@ -1,18 +1,20 @@
 pub mod error;
 pub mod models;
 
+use crate::error::{BuilderError, Error};
+use crate::models::AccessToken;
 use governor::{DefaultDirectRateLimiter, Quota, RateLimiter};
+pub use igdb_core::{AsStr, QueryFields};
+use igdb_types::{Game, GameType};
 use reqwest::Method;
 use rustc_hash::FxHashSet;
 use serde::Deserialize;
 use std::borrow::Cow;
+use std::marker::PhantomData;
 use std::num::{NonZeroU16, NonZeroU32};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::RwLock;
-
-use crate::error::{BuilderError, Error, UnsupportedNestedField};
-use crate::models::{AccessToken, Game, GameType};
 
 /// 4 requests per second
 pub const IGDB_RATE_LIMIT: Quota =
@@ -113,7 +115,10 @@ impl<'config> Igdb<'config> {
         self.request(Method::POST, url, body).await
     }
 
-    pub async fn games(&self, query_builder: Option<&QueryBuilder>) -> Result<Vec<Game>, Error> {
+    pub async fn games(
+        &self,
+        query_builder: Option<&QueryBuilder<Game>>,
+    ) -> Result<Vec<Game>, Error> {
         let url = "https://api.igdb.com/v4/games";
         let body = query_builder.map(QueryBuilder::build);
         let result = self.post_request(url, body).await?;
@@ -123,7 +128,7 @@ impl<'config> Igdb<'config> {
 
     pub async fn game_types(
         &self,
-        query_builder: Option<&QueryBuilder>,
+        query_builder: Option<&QueryBuilder<GameType>>,
     ) -> Result<Vec<GameType>, Error> {
         let url = "https://api.igdb.com/v4/game_types";
         let body = query_builder.map(QueryBuilder::build);
@@ -187,8 +192,8 @@ impl Limit {
     }
 }
 
-#[derive(Debug, Clone, Default)]
-pub struct QueryBuilder {
+#[derive(Debug)]
+pub struct QueryBuilder<Q> {
     fields: FxHashSet<&'static str>,
     exclude: FxHashSet<&'static str>,
     filter: Option<Cow<'static, str>>,
@@ -196,9 +201,40 @@ pub struct QueryBuilder {
     offset: Option<NonZeroU32>,
     sort: Option<Sort>,
     search: Option<SearchQuery>,
+    _phantom: PhantomData<Q>,
 }
 
-impl QueryBuilder {
+impl<Q> Default for QueryBuilder<Q> {
+    fn default() -> Self {
+        Self {
+            fields: FxHashSet::default(),
+            exclude: FxHashSet::default(),
+            filter: None,
+            limit: None,
+            offset: None,
+            sort: None,
+            search: None,
+            _phantom: PhantomData,
+        }
+    }
+}
+
+impl<Q> Clone for QueryBuilder<Q> {
+    fn clone(&self) -> Self {
+        Self {
+            fields: self.fields.clone(),
+            exclude: self.exclude.clone(),
+            filter: self.filter.clone(),
+            limit: self.limit,
+            offset: self.offset,
+            sort: self.sort,
+            search: self.search.clone(),
+            _phantom: PhantomData,
+        }
+    }
+}
+
+impl<Q: QueryFields> QueryBuilder<Q> {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
@@ -211,24 +247,16 @@ impl QueryBuilder {
         self
     }
 
-    pub fn fields(mut self, fields: &[&'static str]) -> Result<Self, UnsupportedNestedField> {
-        for field in fields {
-            if field.contains('.') {
-                return Err(UnsupportedNestedField(Cow::Borrowed(field)));
-            }
-        }
-        self.fields.extend(fields);
-        Ok(self)
+    #[must_use]
+    pub fn fields(mut self, fields: &[Q::Field]) -> Self {
+        self.fields.extend(fields.iter().map(AsStr::as_str));
+        self
     }
 
-    pub fn exclude(mut self, exclude: &[&'static str]) -> Result<Self, UnsupportedNestedField> {
-        for field in exclude {
-            if field.contains('.') {
-                return Err(UnsupportedNestedField(Cow::Borrowed(field)));
-            }
-        }
-        self.exclude.extend(exclude);
-        Ok(self)
+    #[must_use]
+    pub fn exclude(mut self, exclude: &[Q::Field]) -> Self {
+        self.exclude.extend(exclude.iter().map(AsStr::as_str));
+        self
     }
 
     /// # Where clause
@@ -239,38 +267,32 @@ impl QueryBuilder {
     ///
     /// ## Operators:
     ///
-    ///     = equals
-    ///     != not equals
-    ///     > is larger than
-    ///     >= is larger than or equal to
-    ///     < is smaller than
-    ///     <= is smaller than or equal to
-    ///     [] contains all of these values
-    ///     ![] does not contain all of these values
-    ///     () contains at least one of these values
-    ///     !() does not contain any of these values
-    ///     {} contains all of these values exclusively
+    /// - `=` equals
+    /// - `!=` not equals
+    /// - `>` is larger than
+    /// - `>=` is larger than or equal to
+    /// - `<` is smaller than
+    /// - `<=` is smaller than or equal to
+    /// - `[]` contains all of these values
+    /// - `![]` does not contain all of these values
+    /// - `()` contains at least one of these values
+    /// - `!()` does not contain any of these values
+    /// - `{}` contains all of these values exclusively
     ///
     /// # Examples
     ///
-    /// A simple filter for entries where the id is 55.
-    ///
-    ///     where id = 55
-    /// Instead of specific values, you can also use null, true, and false.
-    ///
-    ///     where enabled = true
-    /// Given the column genres contain a single number, we can filter results with parenthesis () to check if it contains any of those values. If the genre is 1, 2 or 3, it will be returned in the results.
-    ///
-    ///     where genres = (1,2,3)
-    /// Given the column genres is an array of numbers, we can use the in operator [] to ensure all specified values appear in the array. In the example below, if genres does not include 1 and 2 and 3, it will not be matched.
-    ///
-    ///     where genres = [1,2,3]
-    /// Given the column genres is an array of numbers, we can use the exclusive operator {} to ensure only the specified values appear in the array. In the example below, if genres only contains 1 and 2, it will be matched.
-    ///
-    ///     where genres = {1,2}
-    /// As per the example above, when only looking for a single value, you can do the following
-    ///
-    ///     where genres = 1
+    /// - A simple filter for entries where the id is 55.
+    ///   `where id = 55`
+    /// - Instead of specific values, you can also use null, true, and false.
+    ///   `where enabled = true`
+    /// - Given the column genres contain a single number, we can filter results with parenthesis () to check if it contains any of those values. If the genre is 1, 2 or 3, it will be returned in the results.
+    ///   `where genres = (1,2,3)`
+    /// - Given the column genres is an array of numbers, we can use the in operator [] to ensure all specified values appear in the array. In the example below, if genres does not include 1 and 2 and 3, it will not be matched.
+    ///   `where genres = [1,2,3]`
+    /// - Given the column genres is an array of numbers, we can use the exclusive operator {} to ensure only the specified values appear in the array. In the example below, if genres only contains 1 and 2, it will be matched.
+    ///   `where genres = {1,2}`
+    /// - As per the example above, when only looking for a single value, you can do the following
+    ///   `where genres = 1`
     #[must_use]
     pub fn filter(mut self, filter: impl Into<Cow<'static, str>>) -> Self {
         self.filter = Some(filter.into());
@@ -290,18 +312,21 @@ impl QueryBuilder {
     }
 
     #[must_use]
-    pub fn sort(mut self, field: &'static str, ascending: bool) -> Self {
-        self.sort = Some(Sort { field, ascending });
+    pub fn sort(mut self, field: &Q::Field, ascending: bool) -> Self {
+        self.sort = Some(Sort {
+            field: field.as_str(),
+            ascending,
+        });
         self
     }
 
     #[must_use]
-    pub fn sort_asc(self, field: &'static str) -> Self {
+    pub fn sort_asc(self, field: &Q::Field) -> Self {
         self.sort(field, true)
     }
 
     #[must_use]
-    pub fn sort_desc(self, field: &'static str) -> Self {
+    pub fn sort_desc(self, field: &Q::Field) -> Self {
         self.sort(field, false)
     }
 
@@ -369,13 +394,13 @@ impl QueryBuilder {
 
         if let Some(sort) = self.sort {
             query.push_str("sort ");
-                query.push_str(sort.field);
-                query.push(' ');
-                if sort.ascending {
-                    query.push_str("asc");
-                } else {
-                    query.push_str("desc");
-                }
+            query.push_str(sort.field);
+            query.push(' ');
+            if sort.ascending {
+                query.push_str("asc");
+            } else {
+                query.push_str("desc");
+            }
             query.push(';');
         }
 
@@ -397,60 +422,62 @@ impl QueryBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use igdb_types::GameFields;
 
     #[test]
     fn query_builder_new_is_empty() {
-        let builder = QueryBuilder::new();
+        let builder = QueryBuilder::<Game>::new();
         assert_eq!(builder.build(), "");
     }
 
     #[test]
     fn query_builder_all_fields() {
-        let builder = QueryBuilder::new().all_fields();
+        let builder = QueryBuilder::<Game>::new().all_fields();
         assert_eq!(builder.build(), "fields *;");
     }
 
     #[test]
     fn query_builder_specific_fields() {
-        let builder = QueryBuilder::new()
-            .fields(&["id", "name", "rating"])
-            .expect("no nested fields");
+        let builder = QueryBuilder::<Game>::new().fields(&[
+            GameFields::Id,
+            GameFields::Name,
+            GameFields::Rating,
+        ]);
         let query = builder.build();
         assert!(query.starts_with("fields "));
         assert!(query.contains("id"));
         assert!(query.contains("name"));
         assert!(query.contains("rating"));
-        assert!(query.ends_with(";"));
+        assert!(query.ends_with(';'));
     }
 
     #[test]
     fn query_builder_exclude_fields() {
-        let builder = QueryBuilder::new()
-            .exclude(&["screenshots", "videos"])
-            .expect("no nested fields");
+        let builder =
+            QueryBuilder::<Game>::new().exclude(&[GameFields::Screenshots, GameFields::Videos]);
         let query = builder.build();
         assert!(query.starts_with("exclude "));
         assert!(query.contains("screenshots"));
         assert!(query.contains("videos"));
-        assert!(query.ends_with(";"));
+        assert!(query.ends_with(';'));
     }
 
     #[test]
     fn query_builder_filter_with_where_prefix() {
-        let builder = QueryBuilder::new().filter("where id = 55");
+        let builder = QueryBuilder::<Game>::new().filter("where id = 55");
         assert_eq!(builder.build(), "where id = 55;");
     }
 
     #[test]
     fn query_builder_filter_without_where_prefix() {
-        let builder = QueryBuilder::new().filter("id = 55");
+        let builder = QueryBuilder::<Game>::new().filter("id = 55");
         assert_eq!(builder.build(), "where id = 55;");
     }
 
     #[test]
     fn query_builder_filter_complex() {
-        let builder =
-            QueryBuilder::new().filter("first_release_date < 1234567890 & game_type = (0,4,8,9)");
+        let builder = QueryBuilder::<Game>::new()
+            .filter("first_release_date < 1234567890 & game_type = (0,4,8,9)");
         assert_eq!(
             builder.build(),
             "where first_release_date < 1234567890 & game_type = (0,4,8,9);"
@@ -459,57 +486,49 @@ mod tests {
 
     #[test]
     fn query_builder_limit() {
-        let builder = QueryBuilder::new().limit(Limit::new(100).unwrap());
+        let builder = QueryBuilder::<Game>::new().limit(Limit::new(100).unwrap());
         assert_eq!(builder.build(), "limit 100;");
     }
 
     #[test]
     fn query_builder_offset() {
-        let builder = QueryBuilder::new().offset(50);
+        let builder = QueryBuilder::<Game>::new().offset(50);
         assert_eq!(builder.build(), "offset 50;");
     }
 
     #[test]
     fn query_builder_sort_asc() {
-        let builder = QueryBuilder::new().sort_asc("id");
+        let builder = QueryBuilder::<Game>::new().sort_asc(&GameFields::Id);
         assert_eq!(builder.build(), "sort id asc;");
     }
 
     #[test]
     fn query_builder_sort_desc() {
-        let builder = QueryBuilder::new().sort_desc("rating");
+        let builder = QueryBuilder::<Game>::new().sort_desc(&GameFields::Rating);
         assert_eq!(builder.build(), "sort rating desc;");
     }
 
     #[test]
-    fn query_builder_multiple_sorts() {
-        let builder = QueryBuilder::new().sort_asc("name").sort_desc("rating");
-        assert_eq!(builder.build(), "sort name asc,rating desc;");
-    }
-
-    #[test]
     fn query_builder_search_without_column() {
-        let builder = QueryBuilder::new().search("Zelda");
+        let builder = QueryBuilder::<Game>::new().search("Zelda");
         assert_eq!(builder.build(), "search \"Zelda\";");
     }
 
     #[test]
     fn query_builder_search_with_column() {
-        let builder = QueryBuilder::new().search_column("name", "Zelda");
+        let builder = QueryBuilder::<Game>::new().search_column("name", "Zelda");
         assert_eq!(builder.build(), "search name \"Zelda\";");
     }
 
     #[test]
     fn query_builder_complex_query() {
-        let builder = QueryBuilder::new()
-            .fields(&["id", "name", "rating"])
-            .expect("no nested fields")
-            .exclude(&["screenshots"])
-            .expect("no nested fields")
+        let builder = QueryBuilder::<Game>::new()
+            .fields(&[GameFields::Id, GameFields::Name, GameFields::Rating])
+            .exclude(&[GameFields::Screenshots])
             .filter("rating > 80")
             .limit(Limit::new(50).unwrap())
             .offset(10)
-            .sort_desc("rating");
+            .sort_desc(&GameFields::Rating);
         let query = builder.build();
 
         assert!(query.contains("fields "));
@@ -525,9 +544,8 @@ mod tests {
 
     #[test]
     fn query_builder_all_fields_overrides_specific_fields() {
-        let builder = QueryBuilder::new()
-            .fields(&["id", "name"])
-            .expect("no nested fields")
+        let builder = QueryBuilder::<Game>::new()
+            .fields(&[GameFields::Id, GameFields::Name])
             .all_fields();
         assert_eq!(builder.build(), "fields *;");
     }

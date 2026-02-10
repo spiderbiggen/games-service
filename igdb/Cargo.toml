@@ -7,6 +7,9 @@ edition = "2024"
 workspace = true
 
 [dependencies]
+igdb-core = { path = "../igdb-core" }
+igdb-types = { path = "../igdb-types" }
+
 # Crate specific dependencies
 governor = "0.10.4"
 reqwest = { version = "0.13", features = ["json", "gzip", "brotli"] }

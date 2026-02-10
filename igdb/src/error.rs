@@ -1,5 +1,5 @@
-use std::borrow::Cow;
 use reqwest::header::InvalidHeaderValue;
+use std::borrow::Cow;
 
 #[derive(Debug, thiserror::Error)]
 pub enum BuilderError {

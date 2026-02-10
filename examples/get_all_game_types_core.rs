@@ -1,5 +1,5 @@
-use igdb::models::GameType;
-use igdb::{Igdb, Limit, QueryBuilder};
+use igdb::models::{GameType, GameTypeFields};
+use igdb::{Igdb, Limit, QueryBuilder, QueryFields};
 use std::env::var;
 use std::io::Write;
 use std::path::PathBuf;
@@ -28,8 +28,7 @@ async fn main() {
     let mut offset: u32 = 0;
     let mut builder = QueryBuilder::new()
         .fields(GameType::core_fields())
-        .expect("no nested fields")
-        .sort_asc("id")
+        .sort_asc(&GameTypeFields::Id)
         .limit(limit);
     let limit = u32::from(limit.get());
 
