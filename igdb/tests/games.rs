@@ -5,6 +5,7 @@ use igdb_types::GameFields;
 
 mod common;
 
+#[ignore = "requires api key"]
 #[tokio::test]
 async fn games() {
     let igdb = common::setup();
@@ -13,6 +14,7 @@ async fn games() {
     assert!(!games.is_empty());
 }
 
+#[ignore = "requires api key"]
 #[tokio::test]
 async fn games_max_offset() {
     const LIMIT: Limit = Limit::new(10).unwrap();
@@ -25,6 +27,7 @@ async fn games_max_offset() {
     assert!(games.is_empty());
 }
 
+#[ignore = "requires api key"]
 #[tokio::test]
 async fn games_sorted_by_id_asc() {
     let igdb = common::setup();
@@ -33,6 +36,7 @@ async fn games_sorted_by_id_asc() {
     assert!(!games.is_empty());
 }
 
+#[ignore = "requires api key"]
 #[tokio::test]
 async fn games_all_fields_sorted_by_id_asc() {
     let igdb = common::setup();
@@ -41,6 +45,7 @@ async fn games_all_fields_sorted_by_id_asc() {
     assert!(!games.is_empty());
 }
 
+#[ignore = "requires api key"]
 #[tokio::test]
 async fn games_core_fields_sorted_by_id_asc() {
     let igdb = common::setup();
@@ -51,6 +56,7 @@ async fn games_core_fields_sorted_by_id_asc() {
     assert!(!games.is_empty());
 }
 
+#[ignore = "requires api key"]
 #[tokio::test]
 async fn games_core_fields_sorted_by_id_desc() {
     let igdb = common::setup();
@@ -61,6 +67,7 @@ async fn games_core_fields_sorted_by_id_desc() {
     assert!(!games.is_empty());
 }
 
+#[ignore = "requires api key"]
 #[tokio::test]
 async fn games_all_fields_sorted_by_id_desc() {
     let igdb = common::setup();
@@ -69,6 +76,7 @@ async fn games_all_fields_sorted_by_id_desc() {
     assert!(!games.is_empty());
 }
 
+#[ignore = "requires api key"]
 #[tokio::test]
 async fn games_released_all_fields_sorted_by_release_desc() {
     let igdb = common::setup();
@@ -84,6 +92,7 @@ async fn games_released_all_fields_sorted_by_release_desc() {
     assert!(!games.is_empty());
 }
 
+#[ignore = "requires api key"]
 #[tokio::test]
 async fn games_released_core_fields_sorted_by_release_desc() {
     const LIMIT: Limit = Limit::new(500).unwrap();

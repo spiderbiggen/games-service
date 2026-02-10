@@ -5,6 +5,7 @@ use igdb_types::GameTypeFields;
 
 mod common;
 
+#[ignore = "requires api key"]
 #[tokio::test]
 async fn game_types() {
     let igdb = common::setup();
@@ -13,6 +14,7 @@ async fn game_types() {
     assert!(!game_types.is_empty());
 }
 
+#[ignore = "requires api key"]
 #[tokio::test]
 async fn game_types_sorted_by_id_asc() {
     let igdb = common::setup();
@@ -21,6 +23,7 @@ async fn game_types_sorted_by_id_asc() {
     assert!(!game_types.is_empty());
 }
 
+#[ignore = "requires api key"]
 #[tokio::test]
 async fn game_types_all_fields_sorted_by_id_asc() {
     let igdb = common::setup();
@@ -31,6 +34,7 @@ async fn game_types_all_fields_sorted_by_id_asc() {
     assert!(!game_types.is_empty());
 }
 
+#[ignore = "requires api key"]
 #[tokio::test]
 async fn game_types_core_fields_sorted_by_id_asc() {
     let igdb = common::setup();
@@ -41,6 +45,7 @@ async fn game_types_core_fields_sorted_by_id_asc() {
     assert!(!game_types.is_empty());
 }
 
+#[ignore = "requires api key"]
 #[tokio::test]
 async fn game_types_core_fields_sorted_by_id_desc() {
     let igdb = common::setup();
@@ -51,6 +56,7 @@ async fn game_types_core_fields_sorted_by_id_desc() {
     assert!(!game_types.is_empty());
 }
 
+#[ignore = "requires api key"]
 #[tokio::test]
 async fn game_types_all_fields_sorted_by_id_desc() {
     let igdb = common::setup();
