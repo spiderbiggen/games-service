@@ -243,9 +243,9 @@ pub struct Game {
 }
 
 impl QueryFields for Game {
-    type Fields = GameFields;
+    type Field = GameFields;
 
-    fn core_fields() -> &'static [Self::Fields] {
+    fn core_fields() -> &'static [Self::Field] {
         static FIELDS: &[GameFields] = &[
             GameFields::Name,
             GameFields::Slug,
@@ -445,7 +445,7 @@ pub struct GameType {
 }
 
 impl QueryFields for GameType {
-    type Fields = GameTypeFields;
+    type Field = GameTypeFields;
 
     fn core_fields() -> &'static [GameTypeFields] {
         static FIELDS: &[GameTypeFields] = &[
@@ -462,7 +462,7 @@ impl Debug for GameType {
     fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut f = fmt.debug_struct("GameType");
         f.field("id", &self.id);
-        if let Some(r#type ) = &self.r#type {
+        if let Some(r#type) = &self.r#type {
             f.field("type", r#type);
         }
         if let Some(created_at) = &self.created_at {

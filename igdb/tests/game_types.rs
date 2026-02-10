@@ -1,5 +1,7 @@
 use igdb::QueryBuilder;
 use igdb::models::GameType;
+use igdb_core::QueryFields;
+use igdb_types::GameTypeFields;
 
 mod common;
 
@@ -14,7 +16,7 @@ async fn game_types() {
 #[tokio::test]
 async fn game_types_sorted_by_id_asc() {
     let igdb = common::setup();
-    let builder = QueryBuilder::new().sort_asc("id");
+    let builder = QueryBuilder::new().sort_asc(&GameTypeFields::Id);
     let game_types = dbg!(igdb.game_types(Some(&builder)).await.unwrap());
     assert!(!game_types.is_empty());
 }
@@ -22,7 +24,9 @@ async fn game_types_sorted_by_id_asc() {
 #[tokio::test]
 async fn game_types_all_fields_sorted_by_id_asc() {
     let igdb = common::setup();
-    let builder = QueryBuilder::new().all_fields().sort_asc("id");
+    let builder = QueryBuilder::new()
+        .all_fields()
+        .sort_asc(&GameTypeFields::Id);
     let game_types = dbg!(igdb.game_types(Some(&builder)).await.unwrap());
     assert!(!game_types.is_empty());
 }
@@ -31,8 +35,8 @@ async fn game_types_all_fields_sorted_by_id_asc() {
 async fn game_types_core_fields_sorted_by_id_asc() {
     let igdb = common::setup();
     let builder = QueryBuilder::new()
-        .fields(GameType::core_fields()).expect("no nested fields")
-        .sort_asc("id");
+        .fields(GameType::core_fields())
+        .sort_asc(&GameTypeFields::Id);
     let game_types = dbg!(igdb.game_types(Some(&builder)).await.unwrap());
     assert!(!game_types.is_empty());
 }
@@ -41,8 +45,8 @@ async fn game_types_core_fields_sorted_by_id_asc() {
 async fn game_types_core_fields_sorted_by_id_desc() {
     let igdb = common::setup();
     let builder = QueryBuilder::new()
-        .fields(GameType::core_fields()).expect("no nested fields")
-        .sort_desc("id");
+        .fields(GameType::core_fields())
+        .sort_desc(&GameTypeFields::Id);
     let game_types = dbg!(igdb.game_types(Some(&builder)).await.unwrap());
     assert!(!game_types.is_empty());
 }
@@ -50,7 +54,9 @@ async fn game_types_core_fields_sorted_by_id_desc() {
 #[tokio::test]
 async fn game_types_all_fields_sorted_by_id_desc() {
     let igdb = common::setup();
-    let builder = QueryBuilder::new().all_fields().sort_asc("id");
+    let builder = QueryBuilder::new()
+        .all_fields()
+        .sort_asc(&GameTypeFields::Id);
     let game_types = dbg!(igdb.game_types(Some(&builder)).await.unwrap());
     assert!(!game_types.is_empty());
 }

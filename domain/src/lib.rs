@@ -1,6 +1,6 @@
-use std::num::NonZeroU32;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use std::num::NonZeroU32;
 
 #[derive(Debug, Copy, Clone, Serialize, Deserialize)]
 pub struct GameId(pub NonZeroU32);

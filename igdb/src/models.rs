@@ -1,3 +1,4 @@
+pub use igdb_types::*;
 use std::sync::Arc;
 use std::time::Instant;
 

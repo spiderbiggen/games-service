@@ -75,12 +75,12 @@
 
 use proc_macro::TokenStream;
 use quote::{format_ident, quote};
-use syn::{parse_macro_input, Data, DeriveInput, Fields, Ident};
+use syn::{Data, DeriveInput, Fields, Ident, parse_macro_input};
 
 /// Derives field name constants for a struct.
 ///
 /// This macro generates:
-/// - A `{StructName}Fields` enum with PascalCase variants for each field
+/// - A `{StructName}Fields` enum with `PascalCase` variants for each field
 /// - A `pub const` on the enum for each field with the field's name as a string literal
 /// - An `as_str()` method to convert enum variants to their field name strings
 /// - A `names()` method returning all field names as a slice
@@ -137,7 +137,7 @@ pub fn derive_field_names(input: TokenStream) -> TokenStream {
             &field_name_str
         };
 
-        let const_ident = field_name.clone();
+        let const_ident = format_ident!("{}", const_value.to_uppercase());
 
         constants.push(quote! {
             #[doc = concat!("Constant for field `", #const_value, "`")]
@@ -229,7 +229,7 @@ pub fn derive_field_names(input: TokenStream) -> TokenStream {
             }
         }
 
-        impl ::igdb_core::Field for #enum_name {
+        impl ::igdb_core::AsStr for #enum_name {
             #[inline]
             fn as_str(&self) -> &'static str {
                 self.as_str()
