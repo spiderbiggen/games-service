@@ -470,6 +470,10 @@ dependencies = [
 [[package]]
 name = "domain"
 version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde",
+]
 
 [[package]]
 name = "dotenv"
@@ -1107,12 +1111,40 @@ dependencies = [
  "chrono",
  "dotenv",
  "governor",
+ "igdb-core",
+ "igdb-types",
  "reqwest",
  "rustc-hash",
  "serde",
  "serde_json",
  "thiserror 2.0.17",
  "tokio",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "igdb-core"
+version = "0.1.0"
+
+[[package]]
+name = "igdb-field-derive"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn",
+]
+
+[[package]]
+name = "igdb-types"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "igdb-core",
+ "igdb-field-derive",
+ "rustc-hash",
+ "serde",
  "url",
  "uuid",
 ]

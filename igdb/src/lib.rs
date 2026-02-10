@@ -1,7 +1,11 @@
 pub mod error;
 pub mod models;
 
+use crate::error::{BuilderError, Error};
+use crate::models::AccessToken;
 use governor::{DefaultDirectRateLimiter, Quota, RateLimiter};
+use igdb_core::{Field, QueryFields};
+use igdb_types::{Game, GameType};
 use reqwest::Method;
 use rustc_hash::FxHashSet;
 use serde::Deserialize;
@@ -10,9 +14,6 @@ use std::num::{NonZeroU16, NonZeroU32};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::RwLock;
-
-use crate::error::{BuilderError, Error, UnsupportedNestedField};
-use crate::models::{AccessToken, Game, GameType};
 
 /// 4 requests per second
 pub const IGDB_RATE_LIMIT: Quota =
@@ -113,7 +114,10 @@ impl<'config> Igdb<'config> {
         self.request(Method::POST, url, body).await
     }
 
-    pub async fn games(&self, query_builder: Option<&QueryBuilder>) -> Result<Vec<Game>, Error> {
+    pub async fn games(
+        &self,
+        query_builder: Option<&QueryBuilder<Game>>,
+    ) -> Result<Vec<Game>, Error> {
         let url = "https://api.igdb.com/v4/games";
         let body = query_builder.map(QueryBuilder::build);
         let result = self.post_request(url, body).await?;
@@ -123,7 +127,7 @@ impl<'config> Igdb<'config> {
 
     pub async fn game_types(
         &self,
-        query_builder: Option<&QueryBuilder>,
+        query_builder: Option<&QueryBuilder<GameType>>,
     ) -> Result<Vec<GameType>, Error> {
         let url = "https://api.igdb.com/v4/game_types";
         let body = query_builder.map(QueryBuilder::build);
@@ -187,10 +191,10 @@ impl Limit {
     }
 }
 
-#[derive(Debug, Clone, Default)]
-pub struct QueryBuilder {
-    fields: FxHashSet<&'static str>,
-    exclude: FxHashSet<&'static str>,
+#[derive(Debug, Clone)]
+pub struct QueryBuilder<Q: QueryFields> {
+    fields: FxHashSet<Q::Fields>,
+    exclude: FxHashSet<Q::Fields>,
     filter: Option<Cow<'static, str>>,
     limit: Option<Limit>,
     offset: Option<NonZeroU32>,
@@ -198,37 +202,34 @@ pub struct QueryBuilder {
     search: Option<SearchQuery>,
 }
 
-impl QueryBuilder {
+impl<Q: QueryFields> Default for QueryBuilder<Q> {
+    fn default() -> Self {
+        Self {
+            fields: Default::default(),
+            exclude: Default::default(),
+            filter: None,
+            limit: None,
+            offset: None,
+            sort: None,
+            search: None,
+        }
+    }
+}
+
+impl<Q: QueryFields> QueryBuilder<Q> {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    #[must_use]
-    pub fn all_fields(mut self) -> Self {
-        self.fields.clear();
-        self.fields.insert("*");
+    pub fn fields(mut self, fields: &[Q::Fields]) -> Self {
+        self.fields.extend(fields);
         self
     }
 
-    pub fn fields(mut self, fields: &[&'static str]) -> Result<Self, UnsupportedNestedField> {
-        for field in fields {
-            if field.contains('.') {
-                return Err(UnsupportedNestedField(Cow::Borrowed(field)));
-            }
-        }
-        self.fields.extend(fields);
-        Ok(self)
-    }
-
-    pub fn exclude(mut self, exclude: &[&'static str]) -> Result<Self, UnsupportedNestedField> {
-        for field in exclude {
-            if field.contains('.') {
-                return Err(UnsupportedNestedField(Cow::Borrowed(field)));
-            }
-        }
+    pub fn exclude(mut self, exclude: &[Q::Fields]) -> Self {
         self.exclude.extend(exclude);
-        Ok(self)
+        self
     }
 
     /// # Where clause
@@ -332,7 +333,7 @@ impl QueryBuilder {
                 if index != 0 {
                     query.push(',');
                 }
-                query.push_str(field);
+                query.push_str(field.as_str());
             }
             query.push(';');
         }
@@ -342,7 +343,7 @@ impl QueryBuilder {
                 if index != 0 {
                     query.push(',');
                 }
-                query.push_str(field);
+                query.push_str(field.as_str());
             }
             query.push(';');
         }
@@ -369,13 +370,13 @@ impl QueryBuilder {
 
         if let Some(sort) = self.sort {
             query.push_str("sort ");
-                query.push_str(sort.field);
-                query.push(' ');
-                if sort.ascending {
-                    query.push_str("asc");
-                } else {
-                    query.push_str("desc");
-                }
+            query.push_str(sort.field);
+            query.push(' ');
+            if sort.ascending {
+                query.push_str("asc");
+            } else {
+                query.push_str("desc");
+            }
             query.push(';');
         }
 
@@ -400,7 +401,7 @@ mod tests {
 
     #[test]
     fn query_builder_new_is_empty() {
-        let builder = QueryBuilder::new();
+        let builder = QueryBuilder::<Game>::new();
         assert_eq!(builder.build(), "");
     }
 
@@ -413,8 +414,7 @@ mod tests {
     #[test]
     fn query_builder_specific_fields() {
         let builder = QueryBuilder::new()
-            .fields(&["id", "name", "rating"])
-            .expect("no nested fields");
+            .fields(&["id", "name", "rating"]);
         let query = builder.build();
         assert!(query.starts_with("fields "));
         assert!(query.contains("id"));
