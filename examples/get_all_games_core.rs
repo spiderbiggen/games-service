@@ -1,8 +1,8 @@
-use std::io::Write;
-use igdb::models::Game;
-use igdb::{Igdb, Limit, QueryBuilder};
+use igdb::models::{Game, GameFields};
+use igdb::{Igdb, Limit, QueryBuilder, QueryFields};
 use std::env::var;
 use std::io::BufWriter;
+use std::io::Write;
 use std::path::PathBuf;
 use std::time::Instant;
 use tokio::sync::mpsc;
@@ -31,9 +31,7 @@ async fn main() {
     let limit = Limit::MAX;
     let builder = QueryBuilder::new()
         .fields(Game::core_fields())
-        .expect("no nested fields")
-        .fields(&["first_release_date", "game_type"])
-        .expect("no nested fields")
+        .fields(&[GameFields::FirstReleaseDate, GameFields::GameType])
         .filter(format!(
             "first_release_date < {} & game_type = (0,4,8,9) & version_parent = null",
             now.timestamp()
@@ -95,9 +93,6 @@ async fn main() {
         serde_json::to_writer(&mut writer, &game).unwrap();
         writeln!(&mut writer).unwrap();
     }
-    println!(
-        "wrote {total_games} games in {:?}",
-        interval.elapsed()
-    );
+    println!("wrote {total_games} games in {:?}", interval.elapsed());
     println!("took {:?}\n see {}", start.elapsed(), path.display());
 }
