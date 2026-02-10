@@ -267,38 +267,32 @@ impl<Q: QueryFields> QueryBuilder<Q> {
     ///
     /// ## Operators:
     ///
-    ///     = equals
-    ///     != not equals
-    ///     > is larger than
-    ///     >= is larger than or equal to
-    ///     < is smaller than
-    ///     <= is smaller than or equal to
-    ///     [] contains all of these values
-    ///     ![] does not contain all of these values
-    ///     () contains at least one of these values
-    ///     !() does not contain any of these values
-    ///     {} contains all of these values exclusively
+    /// - `=` equals
+    /// - `!=` not equals
+    /// - `>` is larger than
+    /// - `>=` is larger than or equal to
+    /// - `<` is smaller than
+    /// - `<=` is smaller than or equal to
+    /// - `[]` contains all of these values
+    /// - `![]` does not contain all of these values
+    /// - `()` contains at least one of these values
+    /// - `!()` does not contain any of these values
+    /// - `{}` contains all of these values exclusively
     ///
     /// # Examples
     ///
-    /// A simple filter for entries where the id is 55.
-    ///
-    ///     where id = 55
-    /// Instead of specific values, you can also use null, true, and false.
-    ///
-    ///     where enabled = true
-    /// Given the column genres contain a single number, we can filter results with parenthesis () to check if it contains any of those values. If the genre is 1, 2 or 3, it will be returned in the results.
-    ///
-    ///     where genres = (1,2,3)
-    /// Given the column genres is an array of numbers, we can use the in operator [] to ensure all specified values appear in the array. In the example below, if genres does not include 1 and 2 and 3, it will not be matched.
-    ///
-    ///     where genres = [1,2,3]
-    /// Given the column genres is an array of numbers, we can use the exclusive operator {} to ensure only the specified values appear in the array. In the example below, if genres only contains 1 and 2, it will be matched.
-    ///
-    ///     where genres = {1,2}
-    /// As per the example above, when only looking for a single value, you can do the following
-    ///
-    ///     where genres = 1
+    /// - A simple filter for entries where the id is 55.
+    ///   `where id = 55`
+    /// - Instead of specific values, you can also use null, true, and false.
+    ///   `where enabled = true`
+    /// - Given the column genres contain a single number, we can filter results with parenthesis () to check if it contains any of those values. If the genre is 1, 2 or 3, it will be returned in the results.
+    ///   `where genres = (1,2,3)`
+    /// - Given the column genres is an array of numbers, we can use the in operator [] to ensure all specified values appear in the array. In the example below, if genres does not include 1 and 2 and 3, it will not be matched.
+    ///   `where genres = [1,2,3]`
+    /// - Given the column genres is an array of numbers, we can use the exclusive operator {} to ensure only the specified values appear in the array. In the example below, if genres only contains 1 and 2, it will be matched.
+    ///   `where genres = {1,2}`
+    /// - As per the example above, when only looking for a single value, you can do the following
+    ///   `where genres = 1`
     #[must_use]
     pub fn filter(mut self, filter: impl Into<Cow<'static, str>>) -> Self {
         self.filter = Some(filter.into());

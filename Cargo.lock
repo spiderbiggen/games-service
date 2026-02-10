@@ -1131,7 +1131,7 @@ version = "0.1.0"
 name = "igdb-field-derive"
 version = "0.1.0"
 dependencies = [
- "proc-macro2",
+ "igdb-core",
  "quote",
  "syn",
 ]

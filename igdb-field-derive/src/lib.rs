@@ -15,7 +15,7 @@
 //! ## Usage
 //!
 //! ```rust
-//! use field_names_derive::FieldNames;
+//! use igdb_field_derive::FieldNames;
 //!
 //! #[derive(FieldNames)]
 //! struct User {
@@ -43,7 +43,7 @@
 //! The macro properly handles Rust raw identifiers:
 //!
 //! ```rust
-//! use field_names_derive::FieldNames;
+//! use igdb_field_derive::FieldNames;
 //!
 //! #[derive(FieldNames)]
 //! struct Example {
@@ -90,7 +90,7 @@ use syn::{Data, DeriveInput, Fields, Ident, parse_macro_input};
 /// # Example
 ///
 /// ```rust
-/// # use field_names_derive::FieldNames;
+/// # use igdb_field_derive::FieldNames;
 /// #[derive(FieldNames)]
 /// struct Point {
 ///     x: f64,
@@ -137,10 +137,11 @@ pub fn derive_field_names(input: TokenStream) -> TokenStream {
             &field_name_str
         };
 
-        let const_ident = format_ident!("{}", const_value.to_uppercase());
+        let const_ident = field_name.clone();
 
         constants.push(quote! {
             #[doc = concat!("Constant for field `", #const_value, "`")]
+            #[allow(non_upper_case_globals)]
             pub const #const_ident: &'static str = #const_value;
         });
 
@@ -189,7 +190,7 @@ pub fn derive_field_names(input: TokenStream) -> TokenStream {
             /// # Examples
             ///
             /// ```
-            /// # use field_names_derive::FieldNames;
+            /// # use igdb_field_derive::FieldNames;
             /// #[derive(FieldNames)]
             /// struct Example { field1: i32, field2: i32 }
             ///
@@ -210,7 +211,7 @@ pub fn derive_field_names(input: TokenStream) -> TokenStream {
             /// # Examples
             ///
             /// ```
-            /// # use field_names_derive::FieldNames;
+            /// # use igdb_field_derive::FieldNames;
             /// #[derive(FieldNames)]
             /// struct Example { name: String }
             ///
