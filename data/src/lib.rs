@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use domain::{Game, GameId, GameType, GameTypeId};
+use sqlx::PgPool;
 use sqlx::postgres::PgQueryResult;
-use sqlx::{PgPool, QueryBuilder};
 use std::num::NonZeroU32;
 
 #[derive(Debug, thiserror::Error)]
@@ -79,16 +79,16 @@ impl TryFrom<GameRow> for Game {
 // ---------------------------------------------------------------------------
 
 pub async fn upsert_game_type(pool: &PgPool, game_type: &GameType) -> Result<PgQueryResult> {
-    let result = sqlx::query(
+    sqlx::query!(
         "INSERT INTO game_types (id, name)
          VALUES ($1, $2)
          ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name",
+        i32::try_from(game_type.id.0).unwrap_or(i32::MAX),
+        &game_type.name,
     )
-    .bind(i32::try_from(game_type.id.0).unwrap_or(i32::MAX))
-    .bind(&game_type.name)
     .execute(pool)
-    .await?;
-    Ok(result)
+    .await
+    .map_err(Into::into)
 }
 
 // ---------------------------------------------------------------------------
@@ -96,7 +96,7 @@ pub async fn upsert_game_type(pool: &PgPool, game_type: &GameType) -> Result<PgQ
 // ---------------------------------------------------------------------------
 
 pub async fn upsert_game(pool: &PgPool, game: &Game) -> Result<PgQueryResult> {
-    let result = sqlx::query(
+    sqlx::query!(
         "INSERT INTO games
              (id, kind, slug, name, first_release_date, total_rating, total_rating_count,
               created_at, updated_at)
@@ -110,37 +110,43 @@ pub async fn upsert_game(pool: &PgPool, game: &Game) -> Result<PgQueryResult> {
              total_rating_count = EXCLUDED.total_rating_count,
              created_at         = EXCLUDED.created_at,
              updated_at         = EXCLUDED.updated_at",
-    )
-    .bind(i32::try_from(game.id.0.get()).unwrap_or(i32::MAX))
-    .bind(i32::try_from(game.kind.0).unwrap_or(i32::MAX))
-    .bind(&game.slug)
-    .bind(&game.name)
-    .bind(game.first_release_date)
-    .bind(game.total_rating)
-    .bind(
+        i32::try_from(game.id.0.get()).unwrap_or(i32::MAX),
+        i32::try_from(game.kind.0).unwrap_or(i32::MAX),
+        &game.slug,
+        &game.name,
+        game.first_release_date,
+        game.total_rating,
         game.total_rating_count
             .map(|n| i32::try_from(n).unwrap_or(i32::MAX)),
+        game.created_at,
+        game.updated_at,
     )
-    .bind(game.created_at)
-    .bind(game.updated_at)
     .execute(pool)
-    .await?;
-    Ok(result)
+    .await
+    .map_err(Into::into)
 }
 
 pub async fn delete_game(pool: &PgPool, id: u32) -> Result<PgQueryResult> {
-    let result = sqlx::query("DELETE FROM games WHERE id = $1")
-        .bind(i32::try_from(id).unwrap_or(i32::MAX))
-        .execute(pool)
-        .await?;
-    Ok(result)
+    sqlx::query!(
+        "DELETE FROM games WHERE id = $1",
+        i32::try_from(id).unwrap_or(i32::MAX),
+    )
+    .execute(pool)
+    .await
+    .map_err(Into::into)
 }
 
 pub async fn get_game(pool: &PgPool, id: u32) -> Result<Option<Game>> {
-    let row = sqlx::query_as::<_, GameRow>("SELECT * FROM games WHERE id = $1")
-        .bind(i32::try_from(id).unwrap_or(i32::MAX))
-        .fetch_optional(pool)
-        .await?;
+    let row = sqlx::query_as!(
+        GameRow,
+        "SELECT id, kind, slug, name, first_release_date, total_rating, total_rating_count,
+                created_at, updated_at
+         FROM games
+         WHERE id = $1",
+        i32::try_from(id).unwrap_or(i32::MAX),
+    )
+    .fetch_optional(pool)
+    .await?;
     Ok(row.and_then(|r| Game::try_from(r).ok()))
 }
 
@@ -173,31 +179,88 @@ pub struct ListGamesQuery {
 }
 
 pub async fn list_games(pool: &PgPool, query: ListGamesQuery) -> Result<Vec<Game>> {
-    let mut qb: QueryBuilder<sqlx::Postgres> = QueryBuilder::new("SELECT * FROM games WHERE 1=1");
+    let kind = query.kind.map(|k| i32::try_from(k).unwrap_or(i32::MAX));
+    let name = query.name.map(|n| format!("%{n}%"));
+    let limit = i64::from(query.limit);
+    let offset = i64::from(query.offset);
 
-    if let Some(kind) = query.kind {
-        qb.push(" AND kind = ")
-            .push_bind(i32::try_from(kind).unwrap_or(i32::MAX));
-    }
-    if let Some(ref name) = query.name {
-        qb.push(" AND name ILIKE ").push_bind(format!("%{name}%"));
-    }
-
-    match query.sort_by {
-        SortField::FirstReleaseDate => match query.sort_order {
-            SortOrder::Desc => qb.push(" ORDER BY first_release_date DESC"),
-            SortOrder::Asc => qb.push(" ORDER BY first_release_date ASC"),
-        },
-        SortField::TotalRating => match query.sort_order {
-            SortOrder::Desc => qb.push(" ORDER BY total_rating DESC NULLS LAST"),
-            SortOrder::Asc => qb.push(" ORDER BY total_rating ASC NULLS LAST"),
-        },
+    // ORDER BY cannot be parameterised, so we dispatch to one of four typed queries.
+    // Optional filters use the `$n IS NULL OR col = $n` pattern so a single query
+    // covers both the filtered and unfiltered cases without dynamic SQL.
+    let rows: Vec<GameRow> = match (query.sort_by, query.sort_order) {
+        (SortField::FirstReleaseDate, SortOrder::Asc) => {
+            sqlx::query_as!(
+                GameRow,
+                "SELECT id, kind, slug, name, first_release_date, total_rating,
+                    total_rating_count, created_at, updated_at
+             FROM games
+             WHERE ($1::INTEGER IS NULL OR kind = $1)
+               AND ($2::TEXT IS NULL OR name ILIKE $2)
+             ORDER BY first_release_date ASC
+             LIMIT $3 OFFSET $4",
+                kind,
+                name,
+                limit,
+                offset,
+            )
+            .fetch_all(pool)
+            .await?
+        }
+        (SortField::FirstReleaseDate, SortOrder::Desc) => {
+            sqlx::query_as!(
+                GameRow,
+                "SELECT id, kind, slug, name, first_release_date, total_rating,
+                    total_rating_count, created_at, updated_at
+             FROM games
+             WHERE ($1::INTEGER IS NULL OR kind = $1)
+               AND ($2::TEXT IS NULL OR name ILIKE $2)
+             ORDER BY first_release_date DESC
+             LIMIT $3 OFFSET $4",
+                kind,
+                name,
+                limit,
+                offset,
+            )
+            .fetch_all(pool)
+            .await?
+        }
+        (SortField::TotalRating, SortOrder::Asc) => {
+            sqlx::query_as!(
+                GameRow,
+                "SELECT id, kind, slug, name, first_release_date, total_rating,
+                    total_rating_count, created_at, updated_at
+             FROM games
+             WHERE ($1::INTEGER IS NULL OR kind = $1)
+               AND ($2::TEXT IS NULL OR name ILIKE $2)
+             ORDER BY total_rating ASC NULLS LAST
+             LIMIT $3 OFFSET $4",
+                kind,
+                name,
+                limit,
+                offset,
+            )
+            .fetch_all(pool)
+            .await?
+        }
+        (SortField::TotalRating, SortOrder::Desc) => {
+            sqlx::query_as!(
+                GameRow,
+                "SELECT id, kind, slug, name, first_release_date, total_rating,
+                    total_rating_count, created_at, updated_at
+             FROM games
+             WHERE ($1::INTEGER IS NULL OR kind = $1)
+               AND ($2::TEXT IS NULL OR name ILIKE $2)
+             ORDER BY total_rating DESC NULLS LAST
+             LIMIT $3 OFFSET $4",
+                kind,
+                name,
+                limit,
+                offset,
+            )
+            .fetch_all(pool)
+            .await?
+        }
     };
-
-    qb.push(" LIMIT ").push_bind(i64::from(query.limit));
-    qb.push(" OFFSET ").push_bind(i64::from(query.offset));
-
-    let rows = qb.build_query_as::<GameRow>().fetch_all(pool).await?;
 
     Ok(rows
         .into_iter()
