@@ -126,6 +126,29 @@ pub async fn upsert_game(pool: &PgPool, game: &Game) -> Result<PgQueryResult> {
     .map_err(Into::into)
 }
 
+// ---------------------------------------------------------------------------
+// sync_state
+// ---------------------------------------------------------------------------
+
+/// Returns the timestamp of the last successful games sync, or `None` if no
+/// sync has completed yet (i.e. the next sync should be a full sync).
+pub async fn get_last_games_sync_at(pool: &PgPool) -> Result<Option<DateTime<Utc>>> {
+    let row: Option<(Option<DateTime<Utc>>,)> =
+        sqlx::query_as("SELECT last_games_sync_at FROM sync_state WHERE id = 1")
+            .fetch_optional(pool)
+            .await?;
+    Ok(row.and_then(|(ts,)| ts))
+}
+
+/// Persists the timestamp of a completed games sync.
+pub async fn set_last_games_sync_at(pool: &PgPool, at: DateTime<Utc>) -> Result<()> {
+    sqlx::query("UPDATE sync_state SET last_games_sync_at = $1 WHERE id = 1")
+        .bind(at)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
 pub async fn delete_game(pool: &PgPool, id: u32) -> Result<PgQueryResult> {
     sqlx::query!(
         "DELETE FROM games WHERE id = $1",
