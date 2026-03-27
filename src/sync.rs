@@ -1,5 +1,5 @@
 use crate::convert::{game_from_igdb, game_type_from_igdb};
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use igdb::models::{Game as IgdbGame, GameFields, GameType as IgdbGameType, GameTypeFields};
 use igdb::{Igdb, Limit, QueryBuilder, QueryFields};
 use sqlx::PgPool;
@@ -8,15 +8,29 @@ use tracing::{error, info, warn};
 
 const CONCURRENCY: u32 = 4;
 
-/// Performs a full sync of game types and games from IGDB into the local database.
+/// Syncs game types and games from IGDB into the local database.
 ///
-/// Game types are synced first (required before games for referential integrity).
-/// Games are fetched using 4 concurrent workers to saturate the 4 req/sec rate limit.
-pub async fn run_full_sync(igdb: &Igdb<'static>, pool: &PgPool) -> anyhow::Result<()> {
-    info!("starting full sync");
+/// On the first run (no prior sync recorded) a full sync is performed.
+/// On subsequent runs only games whose `updated_at` is newer than the last
+/// successful sync are fetched — this is the incremental path.
+///
+/// Deletions cannot be detected via polling; they are handled by IGDB webhooks.
+///
+/// Game types are always fully synced (there are only ~13 and they rarely change).
+pub async fn run_sync(igdb: &Igdb<'static>, pool: &PgPool) -> anyhow::Result<()> {
+    let since = data::get_last_games_sync_at(pool).await?;
+    let sync_started_at = Utc::now();
+
+    match since {
+        None => info!("starting full sync (no prior sync recorded)"),
+        Some(ts) => info!("starting incremental sync (changes since {ts})"),
+    }
+
     sync_game_types(igdb, pool).await?;
-    sync_games(igdb, pool).await?;
-    info!("full sync complete");
+    sync_games(igdb, pool, since).await?;
+
+    data::set_last_games_sync_at(pool, sync_started_at).await?;
+    info!("sync complete");
     Ok(())
 }
 
@@ -57,12 +71,25 @@ async fn sync_game_types(igdb: &Igdb<'static>, pool: &PgPool) -> anyhow::Result<
     Ok(())
 }
 
-async fn sync_games(igdb: &Igdb<'static>, pool: &PgPool) -> anyhow::Result<()> {
+async fn sync_games(
+    igdb: &Igdb<'static>,
+    pool: &PgPool,
+    since: Option<DateTime<Utc>>,
+) -> anyhow::Result<()> {
     let limit = Limit::MAX;
     let limit_u32 = u32::from(limit.get());
     let offset_delta = CONCURRENCY * limit_u32;
 
     let now = Utc::now();
+    let mut filter = format!(
+        "first_release_date < {} & game_type = (0,4,8,9) & version_parent = null",
+        now.timestamp()
+    );
+    if let Some(ts) = since {
+        use std::fmt::Write as _;
+        let _ = write!(filter, " & updated_at > {}", ts.timestamp());
+    }
+
     let base_builder = QueryBuilder::<IgdbGame>::new()
         .fields(IgdbGame::core_fields())
         .fields(&[
@@ -71,10 +98,7 @@ async fn sync_games(igdb: &Igdb<'static>, pool: &PgPool) -> anyhow::Result<()> {
             GameFields::TotalRating,
             GameFields::TotalRatingCount,
         ])
-        .filter(format!(
-            "first_release_date < {} & game_type = (0,4,8,9) & version_parent = null",
-            now.timestamp()
-        ))
+        .filter(filter)
         .sort_asc(&GameFields::Id)
         .limit(limit);
 
