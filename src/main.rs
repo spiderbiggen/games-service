@@ -72,8 +72,8 @@ async fn main() -> anyhow::Result<()> {
         let pool = pool.clone();
         tokio::spawn(async move {
             loop {
-                if let Err(e) = sync::run_full_sync(&igdb, &pool).await {
-                    tracing::error!("full sync failed: {e}");
+                if let Err(e) = sync::run_sync(&igdb, &pool).await {
+                    tracing::error!("sync failed: {e}");
                 }
                 tokio::time::sleep(sync_interval).await;
             }
