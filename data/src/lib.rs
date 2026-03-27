@@ -110,16 +110,16 @@ pub async fn upsert_game(pool: &PgPool, game: &Game) -> Result<PgQueryResult> {
              total_rating_count = EXCLUDED.total_rating_count,
              created_at         = EXCLUDED.created_at,
              updated_at         = EXCLUDED.updated_at",
-            i32::try_from(game.id.0.get()).unwrap_or(i32::MAX),
-            i32::try_from(game.kind.0).unwrap_or(i32::MAX),
-            &game.slug,
-            &game.name,
-            game.first_release_date,
-            game.total_rating,
-            game.total_rating_count
-                .map(|n| i32::try_from(n).unwrap_or(i32::MAX)),
-            game.created_at,
-            game.updated_at,
+        i32::try_from(game.id.0.get()).unwrap_or(i32::MAX),
+        i32::try_from(game.kind.0).unwrap_or(i32::MAX),
+        &game.slug,
+        &game.name,
+        game.first_release_date,
+        game.total_rating,
+        game.total_rating_count
+            .map(|n| i32::try_from(n).unwrap_or(i32::MAX)),
+        game.created_at,
+        game.updated_at,
     )
     .execute(pool)
     .await
