@@ -34,13 +34,14 @@ Seven crates in a workspace (root `Cargo.toml` is the binary):
 
 ```
 games-service  (binary: Axum HTTP server on [::]:8000)
+├── data           PostgreSQL repository layer (sqlx)
+│   └── domain     Domain model (Game, GameType)
 ├── igdb           IGDB HTTP client + QueryBuilder
 │   ├── igdb-core      Trait definitions only (AsStr, QueryFields)
 │   ├── igdb-types     IGDB data structs (Game, GameType) — uses #[derive(FieldNames)]
 │   │   └── igdb-field-derive   Proc-macro: generates {Struct}Fields enums
 │   └── reqwest, governor (rate limiting)
-├── domain         Domain models (early stage, currently minimal)
-└── data           PostgreSQL layer (sqlx)
+└── domain         Domain models (Game, GameType — subset of IGDB fields)
 ```
 
 **`igdb-core`** defines two traits used across the workspace:
@@ -51,9 +52,50 @@ games-service  (binary: Axum HTTP server on [::]:8000)
 
 **`igdb`** wraps the [IGDB API](https://api.igdb.com/v4) via `reqwest`. `Igdb<'config>` handles Twitch OAuth 2 token exchange and refresh automatically. Requests are rate-limited to 4/second using `governor`. `QueryBuilder<Q: QueryFields>` builds IGDB's query language (Apicalypse) in a type-safe way.
 
-**`games-service`** (root) is the Axum server. Currently the router has no routes — it only configures middleware (request ID, tracing, compression, sensitive header filtering). All service endpoints remain to be added.
+**`domain`** defines the service's canonical `Game` model — a curated subset of IGDB fields: `id`, `kind` (`GameTypeId`), `slug`, `name`, `first_release_date`, `total_rating`, `total_rating_count`, `created_at`, `updated_at`. Also contains `GameType { id, name }`.
 
-**`data`** depends on sqlx with the `postgres` and `runtime-tokio-rustls` features. No queries are implemented yet.
+**`data`** implements the PostgreSQL repository using sqlx. Returns `domain` types. Exposes `upsert_game`, `upsert_game_type`, `delete_game`, `get_game`, `list_games`, `run_migrations`. Dynamic queries use `sqlx::QueryBuilder` (not the compile-time macros) to support runtime sorting and filtering.
+
+**`games-service`** (root) is the Axum server. Key modules:
+- `src/config.rs` — `Config` struct loaded via `envy::from_env()`; fields: `igdb_client_id`, `igdb_client_secret`, `database_url`, `sync_interval_hours` (default 24), `igdb_webhook_secret` (optional)
+- `src/convert.rs` — `igdb::models::Game → domain::Game` and `igdb::models::GameType → domain::GameType` conversions (lives here to avoid circular deps between `igdb-types` and `domain`)
+- `src/sync.rs` — `run_full_sync` (4-worker concurrent IGDB fetch → DB upsert) and `sync_single_game` (single game refresh for webhooks)
+- `src/routes/games.rs` — `GET /games` (paginated list with filter/search/sort) and `GET /games/:id`
+- `src/routes/webhook.rs` — `POST /webhooks/igdb/games?method=create|update|delete`
+
+## Data Flow
+
+```
+Startup:
+  envy → Config → PgPool → run_migrations → Igdb → AppState
+                                                         │
+                                              tokio::spawn sync loop
+                                              (run_full_sync → sleep → repeat)
+
+IGDB sync:
+  igdb.game_types() → game_type_from_igdb() → data::upsert_game_type()
+  igdb.games()      → game_from_igdb()      → data::upsert_game()
+  (4 concurrent workers, offset-interleaved, 500/page)
+
+REST API:
+  GET /games         → data::list_games(ListGamesQuery) → JSON
+  GET /games/:id     → data::get_game(id)               → JSON | 404
+  POST /webhooks/…   → sync_single_game() / delete_game()
+```
+
+## Database Schema
+
+Managed by sqlx migrations in `data/migrations/`. Uses sqlx offline mode (`SQLX_OFFLINE=true`) — no live DB needed at compile time (uses `sqlx::QueryBuilder` runtime API, not query macros).
+
+```sql
+game_types(id INT PK, name TEXT, created_at, updated_at, checksum UUID)
+games(id INT PK, kind INT, slug TEXT, name TEXT,
+      first_release_date TIMESTAMPTZ,
+      total_rating DOUBLE PRECISION NULL, total_rating_count INT NULL,
+      created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ)
+-- Indexes: games(kind), games(name), games(first_release_date DESC),
+--          games(total_rating DESC NULLS LAST)
+```
 
 ## Key Conventions
 
@@ -82,6 +124,21 @@ IDs use newtype wrappers around primitives (e.g., `GameId(NonZeroU32)`, `GameTyp
 
 ### String types
 Prefer `Box<str>` over `String` for strings that are stored and not mutated (e.g., game names, slugs, summaries).
+
+### REST API
+
+- `GET /games` — query params: `limit` (default 20, max 500), `offset`, `kind` (`u32`), `name` (ILIKE substring), `sort_by` (`first_release_date` | `total_rating`), `order` (`asc` | `desc`). Top-N popularity: `?sort_by=total_rating&order=desc&limit=N`
+- `GET /games/:id` — returns `Game` or `404`
+- `POST /webhooks/igdb/games?method=create|update|delete` — IGDB webhook; validates `X-Secret` header against `config.igdb_webhook_secret`
+
+### IGDB → domain conversions
+Conversions from `igdb::models::Game` / `igdb::models::GameType` to `domain::Game` / `domain::GameType` live in `src/convert.rs`. Games missing any required field (`name`, `slug`, `game_type`, `first_release_date`, `created_at`, `updated_at`) are silently skipped during sync.
+
+### Synced game types
+Only `game_type = (0,4,8,9)` (Main Game, Standalone Expansion, Remake, Remaster) with `version_parent = null` are synced and stored. This filter is applied in `src/sync.rs`.
+
+### Environment variables
+Required: `IGDB_CLIENT_ID`, `IGDB_CLIENT_SECRET`, `DATABASE_URL`. Optional: `SYNC_INTERVAL_HOURS` (default 24), `IGDB_WEBHOOK_SECRET`.
 
 ### `QueryBuilder` usage
 `QueryBuilder<Q>` is generic over any type implementing `QueryFields`. Use `.fields(Q::core_fields())` to request the minimal recommended set, or `.all_fields()` to request `*`. The `.filter()` method accepts strings with or without a leading `where ` — both are handled.
