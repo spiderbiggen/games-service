@@ -1,0 +1,158 @@
+use crate::convert::{game_from_igdb, game_type_from_igdb};
+use chrono::Utc;
+use igdb::models::{Game as IgdbGame, GameFields, GameType as IgdbGameType, GameTypeFields};
+use igdb::{Igdb, Limit, QueryBuilder, QueryFields};
+use sqlx::PgPool;
+use tokio::sync::mpsc;
+use tracing::{error, info, warn};
+
+const CONCURRENCY: u32 = 4;
+
+/// Performs a full sync of game types and games from IGDB into the local database.
+///
+/// Game types are synced first (required before games for referential integrity).
+/// Games are fetched using 4 concurrent workers to saturate the 4 req/sec rate limit.
+pub async fn run_full_sync(igdb: &Igdb<'static>, pool: &PgPool) -> anyhow::Result<()> {
+    info!("starting full sync");
+    sync_game_types(igdb, pool).await?;
+    sync_games(igdb, pool).await?;
+    info!("full sync complete");
+    Ok(())
+}
+
+async fn sync_game_types(igdb: &Igdb<'static>, pool: &PgPool) -> anyhow::Result<()> {
+    let limit = Limit::MAX;
+    let limit_usize = limit.get() as usize;
+    let mut offset: u32 = 0;
+    let builder = QueryBuilder::<IgdbGameType>::new()
+        .fields(IgdbGameType::core_fields())
+        .sort_asc(&GameTypeFields::Id)
+        .limit(limit);
+    let mut total = 0usize;
+
+    loop {
+        let current_builder = builder.clone().offset(offset);
+        let game_types = igdb.game_types(Some(&current_builder)).await?;
+        let received = game_types.len();
+
+        for gt in game_types {
+            match game_type_from_igdb(gt) {
+                Some(game_type) => {
+                    if let Err(e) = data::upsert_game_type(pool, &game_type).await {
+                        warn!("failed to upsert game_type {}: {e}", game_type.id.0);
+                    }
+                }
+                None => warn!("skipping game_type with missing name"),
+            }
+        }
+
+        total += received;
+        if received < limit_usize {
+            break;
+        }
+        offset += u32::from(limit.get());
+    }
+
+    info!("synced {total} game_types");
+    Ok(())
+}
+
+async fn sync_games(igdb: &Igdb<'static>, pool: &PgPool) -> anyhow::Result<()> {
+    let limit = Limit::MAX;
+    let limit_u32 = u32::from(limit.get());
+    let offset_delta = CONCURRENCY * limit_u32;
+
+    let now = Utc::now();
+    let base_builder = QueryBuilder::<IgdbGame>::new()
+        .fields(IgdbGame::core_fields())
+        .fields(&[
+            GameFields::FirstReleaseDate,
+            GameFields::GameType,
+            GameFields::TotalRating,
+            GameFields::TotalRatingCount,
+        ])
+        .filter(format!(
+            "first_release_date < {} & game_type = (0,4,8,9) & version_parent = null",
+            now.timestamp()
+        ))
+        .sort_asc(&GameFields::Id)
+        .limit(limit);
+
+    let (tx, mut rx) = mpsc::channel::<Vec<IgdbGame>>(CONCURRENCY as usize);
+
+    for worker_id in 0..CONCURRENCY {
+        let igdb = igdb.clone();
+        let tx = tx.clone();
+        let mut offset = limit_u32 * worker_id;
+        let mut builder = base_builder.clone().offset(offset);
+
+        tokio::spawn(async move {
+            loop {
+                match igdb.games(Some(&builder)).await {
+                    Ok(games) => {
+                        let received = games.len();
+                        if tx.send(games).await.is_err() {
+                            break;
+                        }
+                        if received < limit_u32 as usize {
+                            break;
+                        }
+                        offset += offset_delta;
+                        builder = builder.offset(offset);
+                    }
+                    Err(e) => {
+                        error!("[worker {worker_id}] IGDB request failed: {e}");
+                        break;
+                    }
+                }
+            }
+        });
+    }
+    drop(tx);
+
+    let mut total = 0usize;
+    let mut skipped = 0usize;
+    while let Some(games) = rx.recv().await {
+        for game in games {
+            match game_from_igdb(game) {
+                Some(domain_game) => {
+                    total += 1;
+                    if let Err(e) = data::upsert_game(pool, &domain_game).await {
+                        warn!("failed to upsert game {}: {e}", domain_game.id.0);
+                    }
+                }
+                None => skipped += 1,
+            }
+        }
+    }
+
+    info!("synced {total} games ({skipped} skipped due to missing required fields)");
+    Ok(())
+}
+
+/// Fetches a single game from IGDB by ID and upserts it into the local database.
+/// Used for webhook-triggered incremental updates.
+pub async fn sync_single_game(igdb: &Igdb<'static>, pool: &PgPool, id: u32) -> anyhow::Result<()> {
+    let builder = QueryBuilder::<IgdbGame>::new()
+        .fields(IgdbGame::core_fields())
+        .fields(&[
+            GameFields::FirstReleaseDate,
+            GameFields::GameType,
+            GameFields::TotalRating,
+            GameFields::TotalRatingCount,
+        ])
+        .filter(format!("id = {id}"));
+
+    let mut games = igdb.games(Some(&builder)).await?;
+    match games.pop() {
+        Some(game) => match game_from_igdb(game) {
+            Some(domain_game) => {
+                data::upsert_game(pool, &domain_game).await?;
+                info!("upserted game {id} via webhook");
+            }
+            None => warn!("game {id} from IGDB is missing required fields; skipping"),
+        },
+        None => warn!("game {id} not found in IGDB"),
+    }
+    Ok(())
+}
