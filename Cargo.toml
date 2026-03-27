@@ -8,7 +8,9 @@ edition = "2024"
 members = ["data", "domain", "igdb-field-derive", "igdb", "igdb-core", "igdb-types"]
 
 [dependencies]
-# Workspace dependencies
+# Workspace crates
+data = { path = "data" }
+domain = { path = "domain" }
 igdb = { path = "igdb" }
 
 # Crate dependencies
@@ -16,6 +18,7 @@ anyhow = "1.0.86"
 axum = { version = "0.8.0" }
 envy = "0.4.2"
 rustls = "0.23.12"
+sqlx = { version = "0.8.2", features = ["postgres", "runtime-tokio-rustls"] }
 tokio-util = "0.7.11"
 tower = "0.5"
 tower-http = { version = "0.6.0", features = ["full"] }
@@ -25,7 +28,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 chrono.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["time"] }
 tracing.workspace = true
 
 [dev-dependencies]

@@ -1,7 +1,16 @@
+mod config;
+mod convert;
+mod routes;
+mod sync;
+
+use crate::config::Config;
 use axum::Router;
 use axum::http::header;
+use igdb::Igdb;
+use sqlx::PgPool;
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::net::TcpListener;
 use tower::ServiceBuilder;
 use tower_http::ServiceBuilderExt;
@@ -18,6 +27,12 @@ use tracing_subscriber::util::SubscriberInitExt;
 
 static SOCKET: &SocketAddr = &SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), 8000);
 
+pub struct AppState {
+    pool: PgPool,
+    igdb: Igdb<'static>,
+    config: Config,
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     // initialize tracing
@@ -30,17 +45,56 @@ async fn main() -> anyhow::Result<()> {
         .install_default()
         .expect("Failed to install rustls crypto provider");
 
+    // Load config from environment variables.
+    let config = envy::from_env::<Config>()?;
+
+    // Connect to PostgreSQL and run pending migrations.
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .connect(&config.database_url)
+        .await?;
+    data::run_migrations(&pool).await?;
+
+    // Leak credential strings so `Igdb<'static>` can be constructed.
+    let client_id: &'static str = Box::leak(config.igdb_client_id.clone().into_boxed_str());
+    let client_secret: &'static str = Box::leak(config.igdb_client_secret.clone().into_boxed_str());
+    let igdb = Igdb::new(client_id, client_secret)?;
+
+    let state = Arc::new(AppState {
+        pool: pool.clone(),
+        igdb: igdb.clone(),
+        config,
+    });
+
+    // Spawn initial full sync and recurring sync task.
+    let sync_interval = Duration::from_secs(state.config.sync_interval_hours * 3600);
+    {
+        let igdb = igdb.clone();
+        let pool = pool.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Err(e) = sync::run_full_sync(&igdb, &pool).await {
+                    tracing::error!("full sync failed: {e}");
+                }
+                tokio::time::sleep(sync_interval).await;
+            }
+        });
+    }
+
     let (sensitive_request_layer, sensitive_response_layer) = sensitive_headers_layers();
-    let router = Router::new().layer(
-        ServiceBuilder::new()
-            .set_x_request_id(MakeRequestUuid)
-            .layer(sensitive_request_layer)
-            .layer(trace_layer())
-            .layer(RequestDecompressionLayer::new())
-            .layer(CompressionLayer::new())
-            .layer(sensitive_response_layer)
-            .propagate_x_request_id(),
-    );
+    let router = Router::new()
+        .merge(routes::games::router())
+        .merge(routes::webhook::router())
+        .with_state(state)
+        .layer(
+            ServiceBuilder::new()
+                .set_x_request_id(MakeRequestUuid)
+                .layer(sensitive_request_layer)
+                .layer(trace_layer())
+                .layer(RequestDecompressionLayer::new())
+                .layer(CompressionLayer::new())
+                .layer(sensitive_response_layer)
+                .propagate_x_request_id(),
+        );
 
     let listener = TcpListener::bind(SOCKET).await?;
     tracing::info!("listening for requests on {SOCKET}");
