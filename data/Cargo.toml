@@ -7,5 +7,10 @@ edition = "2024"
 workspace = true
 
 [dependencies]
+domain = { path = "../domain" }
 sqlx = { version = "0.8.2", features = ["postgres", "runtime-tokio-rustls", "chrono", "uuid"] }
+
+# Workspace dependencies
+chrono.workspace = true
+thiserror.workspace = true
 

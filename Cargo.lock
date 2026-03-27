@@ -430,7 +430,10 @@ dependencies = [
 name = "data"
 version = "0.1.0"
 dependencies = [
+ "chrono",
+ "domain",
  "sqlx",
+ "thiserror 2.0.18",
 ]
 
 [[package]]
