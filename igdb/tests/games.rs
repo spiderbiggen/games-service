@@ -83,7 +83,7 @@ async fn games_released_all_fields_sorted_by_release_desc() {
     let now = chrono::Utc::now();
     let builder = QueryBuilder::new()
         .all_fields()
-        .filter(format!(
+        .filter_raw(format!(
             "first_release_date < {} & game_type = (0,4,8,9)",
             now.timestamp()
         ))
@@ -102,7 +102,7 @@ async fn games_released_core_fields_sorted_by_release_desc() {
     let builder = QueryBuilder::new()
         .fields(Game::core_fields())
         .fields(&[GameFields::Summary, GameFields::Cover, GameFields::Artworks])
-        .filter(format!(
+        .filter_raw(format!(
             "first_release_date < {} & game_type = (0,4,8,9)",
             now.timestamp()
         ))

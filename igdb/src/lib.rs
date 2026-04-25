@@ -1,4 +1,5 @@
 pub mod error;
+pub mod filter;
 pub mod models;
 
 use crate::error::{BuilderError, Error};
@@ -15,6 +16,8 @@ use std::num::{NonZeroU16, NonZeroU32};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::RwLock;
+
+pub use filter::{Condition, FieldPath, Filter, FilterValue};
 
 /// 4 requests per second
 pub const IGDB_RATE_LIMIT: Quota =
@@ -216,8 +219,8 @@ impl Limit {
 
 #[derive(Debug)]
 pub struct QueryBuilder<Q> {
-    fields: FxHashSet<&'static str>,
-    exclude: FxHashSet<&'static str>,
+    fields: FxHashSet<Cow<'static, str>>,
+    exclude: FxHashSet<Cow<'static, str>>,
     filter: Option<Cow<'static, str>>,
     limit: Option<Limit>,
     offset: Option<NonZeroU32>,
@@ -265,59 +268,50 @@ impl<Q: QueryFields> QueryBuilder<Q> {
     #[must_use]
     pub fn all_fields(mut self) -> Self {
         self.fields.clear();
-        self.fields.insert("*");
+        self.fields.insert(Cow::Borrowed("*"));
         self
     }
 
     #[must_use]
     pub fn fields(mut self, fields: &[Q::Field]) -> Self {
-        self.fields.extend(fields.iter().map(AsStr::as_str));
+        self.fields
+            .extend(fields.iter().map(|f| Cow::Borrowed(f.as_str())));
         self
     }
 
     #[must_use]
     pub fn exclude(mut self, exclude: &[Q::Field]) -> Self {
-        self.exclude.extend(exclude.iter().map(AsStr::as_str));
+        self.exclude
+            .extend(exclude.iter().map(|f| Cow::Borrowed(f.as_str())));
         self
     }
 
-    /// # Where clause
-    ///
-    /// A data filter query, similar to SQL.
-    ///
-    /// You can use `&` and `|` to join comparators (`AND` and `OR` respectively).
-    ///
-    /// ## Operators:
-    ///
-    /// - `=` equals
-    /// - `!=` not equals
-    /// - `>` is larger than
-    /// - `>=` is larger than or equal to
-    /// - `<` is smaller than
-    /// - `<=` is smaller than or equal to
-    /// - `[]` contains all of these values
-    /// - `![]` does not contain all of these values
-    /// - `()` contains at least one of these values
-    /// - `!()` does not contain any of these values
-    /// - `{}` contains all of these values exclusively
-    ///
-    /// # Examples
-    ///
-    /// - A simple filter for entries where the id is 55.
-    ///   `where id = 55`
-    /// - Instead of specific values, you can also use null, true, and false.
-    ///   `where enabled = true`
-    /// - Given the column genres contain a single number, we can filter results with parenthesis () to check if it contains any of those values. If the genre is 1, 2 or 3, it will be returned in the results.
-    ///   `where genres = (1,2,3)`
-    /// - Given the column genres is an array of numbers, we can use the in operator [] to ensure all specified values appear in the array. In the example below, if genres does not include 1 and 2 and 3, it will not be matched.
-    ///   `where genres = [1,2,3]`
-    /// - Given the column genres is an array of numbers, we can use the exclusive operator {} to ensure only the specified values appear in the array. In the example below, if genres only contains 1 and 2, it will be matched.
-    ///   `where genres = {1,2}`
-    /// - As per the example above, when only looking for a single value, you can do the following
-    ///   `where genres = 1`
     #[must_use]
-    pub fn filter(mut self, filter: impl Into<Cow<'static, str>>) -> Self {
+    pub fn field_path(mut self, path: FieldPath) -> Self {
+        self.fields.insert(path.into_cow());
+        self
+    }
+
+    #[must_use]
+    pub fn exclude_path(mut self, path: FieldPath) -> Self {
+        self.exclude.insert(path.into_cow());
+        self
+    }
+
+    /// Sets a raw Apicalypse `where` clause string.
+    ///
+    /// Prefer the typed [`filter`](Self::filter) method when possible.
+    /// A leading `"where "` prefix is stripped automatically.
+    #[must_use]
+    pub fn filter_raw(mut self, filter: impl Into<Cow<'static, str>>) -> Self {
         self.filter = Some(filter.into());
+        self
+    }
+
+    /// Sets a type-safe filter built with [`Condition`].
+    #[must_use]
+    pub fn filter(mut self, filter: &Filter<Q>) -> Self {
+        self.filter = Some(Cow::Owned(filter.render().into()));
         self
     }
 
@@ -486,24 +480,41 @@ mod tests {
 
     #[test]
     fn query_builder_filter_with_where_prefix() {
-        let builder = QueryBuilder::<Game>::new().filter("where id = 55");
+        let builder = QueryBuilder::<Game>::new().filter_raw("where id = 55");
         assert_eq!(builder.build(), "where id = 55;");
     }
 
     #[test]
     fn query_builder_filter_without_where_prefix() {
-        let builder = QueryBuilder::<Game>::new().filter("id = 55");
+        let builder = QueryBuilder::<Game>::new().filter_raw("id = 55");
         assert_eq!(builder.build(), "where id = 55;");
     }
 
     #[test]
     fn query_builder_filter_complex() {
         let builder = QueryBuilder::<Game>::new()
-            .filter("first_release_date < 1234567890 & game_type = (0,4,8,9)");
+            .filter_raw("first_release_date < 1234567890 & game_type = (0,4,8,9)");
         assert_eq!(
             builder.build(),
             "where first_release_date < 1234567890 & game_type = (0,4,8,9);"
         );
+    }
+
+    #[test]
+    fn query_builder_filter_typed() {
+        use crate::filter::Condition;
+        let f = Condition::<Game>::eq(&GameFields::Id, 55u32);
+        let builder = QueryBuilder::<Game>::new().filter(&f);
+        assert_eq!(builder.build(), "where id = 55;");
+    }
+
+    #[test]
+    fn query_builder_field_path() {
+        use crate::filter::FieldPath;
+        let builder = QueryBuilder::<Game>::new()
+            .field_path(FieldPath::nested(&GameFields::Cover, "image_id"));
+        let query = builder.build();
+        assert!(query.contains("cover.image_id"), "query: {query}");
     }
 
     #[test]
@@ -547,7 +558,7 @@ mod tests {
         let builder = QueryBuilder::<Game>::new()
             .fields(&[GameFields::Id, GameFields::Name, GameFields::Rating])
             .exclude(&[GameFields::Screenshots])
-            .filter("rating > 80")
+            .filter_raw("rating > 80")
             .limit(Limit::new(50).unwrap())
             .offset(10)
             .sort_desc(&GameFields::Rating);

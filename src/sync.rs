@@ -1,5 +1,6 @@
 use crate::convert::{game_from_igdb, game_type_from_igdb};
 use chrono::{DateTime, Utc};
+use igdb::filter::Condition;
 use igdb::models::{Game as IgdbGame, GameFields, GameType as IgdbGameType, GameTypeFields};
 use igdb::{Igdb, Limit, QueryBuilder, QueryFields};
 use sqlx::PgPool;
@@ -7,6 +8,7 @@ use tokio::sync::mpsc;
 use tracing::{error, info, warn};
 
 const CONCURRENCY: u32 = 4;
+const SYNCED_GAME_TYPES: [u32; 4] = [0, 4, 8, 9];
 
 /// Syncs game types and games from IGDB into the local database.
 ///
@@ -81,13 +83,15 @@ async fn sync_games(
     let offset_delta = CONCURRENCY * limit_u32;
 
     let now = Utc::now();
-    let mut filter = format!(
-        "first_release_date < {} & game_type = (0,4,8,9) & version_parent = null",
-        now.timestamp()
-    );
+    let mut filter = Condition::lt(&GameFields::FirstReleaseDate, now.timestamp())
+        .and(Condition::any_of(
+            &GameFields::GameType,
+            SYNCED_GAME_TYPES.iter().copied(),
+        ))
+        .and(Condition::is_null(&GameFields::VersionParent));
+
     if let Some(ts) = since {
-        use std::fmt::Write as _;
-        let _ = write!(filter, " & updated_at > {}", ts.timestamp());
+        filter = filter.and(Condition::gt(&GameFields::UpdatedAt, ts.timestamp()));
     }
 
     let base_builder = QueryBuilder::<IgdbGame>::new()
@@ -98,7 +102,7 @@ async fn sync_games(
             GameFields::TotalRating,
             GameFields::TotalRatingCount,
         ])
-        .filter(filter)
+        .filter(&filter)
         .sort_asc(&GameFields::Id)
         .limit(limit);
 
@@ -157,6 +161,7 @@ async fn sync_games(
 /// Fetches a single game from IGDB by ID and upserts it into the local database.
 /// Used for webhook-triggered incremental updates.
 pub async fn sync_single_game(igdb: &Igdb<'static>, pool: &PgPool, id: u32) -> anyhow::Result<()> {
+    let filter = Condition::eq(&GameFields::Id, i64::from(id));
     let builder = QueryBuilder::<IgdbGame>::new()
         .fields(IgdbGame::core_fields())
         .fields(&[
@@ -165,7 +170,7 @@ pub async fn sync_single_game(igdb: &Igdb<'static>, pool: &PgPool, id: u32) -> a
             GameFields::TotalRating,
             GameFields::TotalRatingCount,
         ])
-        .filter(format!("id = {id}"));
+        .filter(&filter);
 
     let mut games = igdb.games(Some(&builder)).await?;
     match games.pop() {
