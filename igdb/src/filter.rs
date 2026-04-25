@@ -116,11 +116,15 @@ pub struct Filter<Q> {
 }
 
 impl<Q> Filter<Q> {
-    fn leaf(expr: String) -> Self {
+    fn new(node: FilterNode<Q>) -> Self {
         Self {
-            node: FilterNode::Leaf(expr.into_boxed_str()),
+            node,
             _phantom: PhantomData,
         }
+    }
+
+    fn leaf(expr: String) -> Self {
+        Self::new(FilterNode::Leaf(expr.into_boxed_str()))
     }
 
     /// Combines two filters with `&`, flattening adjacent AND nodes.
@@ -128,22 +132,13 @@ impl<Q> Filter<Q> {
     pub fn and(self, other: Self) -> Self {
         let mut children = match self.node {
             FilterNode::And(v) => v,
-            other_node => vec![Self {
-                node: other_node,
-                _phantom: PhantomData,
-            }],
+            node => vec![Self::new(node)],
         };
         match other.node {
             FilterNode::And(v) => children.extend(v),
-            other_node => children.push(Self {
-                node: other_node,
-                _phantom: PhantomData,
-            }),
+            node => children.push(Self::new(node)),
         }
-        Self {
-            node: FilterNode::And(children),
-            _phantom: PhantomData,
-        }
+        Self::new(FilterNode::And(children))
     }
 
     /// Combines two filters with `|`, flattening adjacent OR nodes.
@@ -151,22 +146,13 @@ impl<Q> Filter<Q> {
     pub fn or(self, other: Self) -> Self {
         let mut children = match self.node {
             FilterNode::Or(v) => v,
-            other_node => vec![Self {
-                node: other_node,
-                _phantom: PhantomData,
-            }],
+            node => vec![Self::new(node)],
         };
         match other.node {
             FilterNode::Or(v) => children.extend(v),
-            other_node => children.push(Self {
-                node: other_node,
-                _phantom: PhantomData,
-            }),
+            node => children.push(Self::new(node)),
         }
-        Self {
-            node: FilterNode::Or(children),
-            _phantom: PhantomData,
-        }
+        Self::new(FilterNode::Or(children))
     }
 
     /// Renders the filter to an Apicalypse string (without the leading `where `).
@@ -217,10 +203,7 @@ impl<Q> std::ops::Not for Filter<Q> {
     type Output = Self;
 
     fn not(self) -> Self::Output {
-        Self {
-            node: FilterNode::Not(Box::new(self)),
-            _phantom: PhantomData,
-        }
+        Self::new(FilterNode::Not(Box::new(self)))
     }
 }
 
