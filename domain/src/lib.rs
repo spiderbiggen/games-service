@@ -8,9 +8,27 @@ pub struct GameId(pub NonZeroU32);
 #[derive(Debug, Copy, Clone, Serialize, Deserialize)]
 pub struct GameTypeId(pub u32);
 
+#[derive(Debug, Copy, Clone, Serialize, Deserialize)]
+pub struct GenreId(pub u32);
+
+#[derive(Debug, Copy, Clone, Serialize, Deserialize)]
+pub struct PlatformId(pub u32);
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GameType {
     pub id: GameTypeId,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Genre {
+    pub id: GenreId,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Platform {
+    pub id: PlatformId,
     pub name: String,
 }
 
@@ -20,6 +38,10 @@ pub struct Game {
     pub kind: GameTypeId,
     pub slug: String,
     pub name: String,
+    pub summary: Option<String>,
+    pub cover_image_id: Option<String>,
+    pub genre_ids: Vec<u32>,
+    pub platform_ids: Vec<u32>,
     pub first_release_date: DateTime<Utc>,
     pub total_rating: Option<f64>,
     pub total_rating_count: Option<u32>,
