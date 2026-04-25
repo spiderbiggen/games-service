@@ -13,6 +13,7 @@ use tokio::sync::mpsc;
 use tracing::{error, info, warn};
 
 const CONCURRENCY: u32 = 4;
+/// Main Game (0), Standalone Expansion (4), Remake (8), Remaster (9)
 const SYNCED_GAME_TYPES: [u32; 4] = [0, 4, 8, 9];
 
 /// Syncs game types, genres, platforms, and games from IGDB into the local database.
@@ -250,7 +251,7 @@ pub async fn sync_single_game(
     pool: &PgPool,
     id: NonZeroU32,
 ) -> anyhow::Result<()> {
-    let filter = Condition::eq(&GameFields::Id, i64::from(id));
+    let filter = Condition::eq(&GameFields::Id, i64::from(id.get()));
     let builder = QueryBuilder::<IgdbGame>::new()
         .fields(IgdbGame::core_fields())
         .fields(&[
