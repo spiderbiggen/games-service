@@ -5,6 +5,7 @@ use axum::response::IntoResponse;
 use axum::routing::post;
 use axum::{Json, Router};
 use serde::Deserialize;
+use std::num::NonZeroU32;
 use std::sync::Arc;
 
 pub fn router() -> Router<Arc<AppState>> {
@@ -27,7 +28,7 @@ struct WebhookQuery {
 /// Minimal payload — IGDB sends the full entity but we only need the ID.
 #[derive(Debug, Deserialize)]
 struct WebhookPayload {
-    id: u32,
+    id: NonZeroU32,
 }
 
 /// `POST /webhooks/igdb/games?method=create|update|delete`

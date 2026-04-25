@@ -8,10 +8,12 @@ use igdb::models::{
 };
 use igdb::{Igdb, Limit, QueryBuilder, QueryFields};
 use sqlx::PgPool;
+use std::num::NonZeroU32;
 use tokio::sync::mpsc;
 use tracing::{error, info, warn};
 
 const CONCURRENCY: u32 = 4;
+/// Main Game (0), Standalone Expansion (4), Remake (8), Remaster (9)
 const SYNCED_GAME_TYPES: [u32; 4] = [0, 4, 8, 9];
 
 /// Syncs game types, genres, platforms, and games from IGDB into the local database.
@@ -244,8 +246,12 @@ async fn sync_games(
 
 /// Fetches a single game from IGDB by ID and upserts it into the local database.
 /// Used for webhook-triggered incremental updates.
-pub async fn sync_single_game(igdb: &Igdb<'static>, pool: &PgPool, id: u32) -> anyhow::Result<()> {
-    let filter = Condition::eq(&GameFields::Id, i64::from(id));
+pub async fn sync_single_game(
+    igdb: &Igdb<'static>,
+    pool: &PgPool,
+    id: NonZeroU32,
+) -> anyhow::Result<()> {
+    let filter = Condition::eq(&GameFields::Id, i64::from(id.get()));
     let builder = QueryBuilder::<IgdbGame>::new()
         .fields(IgdbGame::core_fields())
         .fields(&[
