@@ -25,8 +25,8 @@ pub fn game_from_igdb(src: models::Game) -> Option<Game> {
     let summary: Option<String> = src.summary.map(Into::into);
     // cover is still Option<u32> in igdb-types, so image_id is not yet available
     let cover_image_id: Option<String> = None;
-    let genre_ids = src.genres;
-    let platform_ids = src.platforms;
+    let genre_ids: Vec<u32> = src.genres.into_iter().map(|g| g.0).collect();
+    let platform_ids: Vec<u32> = src.platforms.into_iter().map(|p| p.0).collect();
 
     Some(Game {
         id: GameId(id),

@@ -282,8 +282,7 @@ pub async fn list_games(pool: &PgPool, query: ListGamesQuery) -> Result<Vec<Game
             .push_bind(i32::try_from(k).unwrap_or(i32::MAX));
     }
     if let Some(name) = &query.name {
-        qb.push(" AND name ILIKE ")
-            .push_bind(format!("%{name}%"));
+        qb.push(" AND name ILIKE ").push_bind(format!("%{name}%"));
     }
     if let Some(g) = query.genre_id {
         qb.push(" AND ")
