@@ -1,3 +1,4 @@
+use igdb::filter::Condition;
 use igdb::models::{Game, GameFields};
 use igdb::{Igdb, Limit, QueryBuilder, QueryFields};
 use std::env::var;
@@ -29,13 +30,13 @@ async fn main() {
 
     let now = chrono::Utc::now();
     let limit = Limit::MAX;
+    let filter = Condition::lt(&GameFields::FirstReleaseDate, now.timestamp())
+        .and(Condition::any_of(&GameFields::GameType, [0u32, 4, 8, 9]))
+        .and(Condition::is_null(&GameFields::VersionParent));
     let builder = QueryBuilder::new()
         .fields(Game::core_fields())
         .fields(&[GameFields::FirstReleaseDate, GameFields::GameType])
-        .filter(format!(
-            "first_release_date < {} & game_type = (0,4,8,9) & version_parent = null",
-            now.timestamp()
-        ))
+        .filter(&filter)
         .limit(limit);
     let limit = u32::from(limit.get());
 

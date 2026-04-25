@@ -1,4 +1,5 @@
 use chrono::{Months, NaiveDate, NaiveTime};
+use igdb::filter::Condition;
 use igdb::models::{Game, GameFields};
 use igdb::{Igdb, Limit, QueryBuilder, QueryFields};
 use std::env::var;
@@ -33,14 +34,22 @@ async fn main() {
     let end = start + Months::new(12);
 
     let limit = Limit::MAX;
-    let builder = QueryBuilder::new()
-        .fields(Game::core_fields())
-        .fields(&[GameFields::FirstReleaseDate, GameFields::GameType, GameFields::Artworks, GameFields::Cover])
-        .filter(format!(
-            "first_release_date >= {} & first_release_date < {} & game_type = (0,4,8,9) & version_parent = null",
-            start.timestamp(),
+    let filter = Condition::gte(&GameFields::FirstReleaseDate, start.timestamp())
+        .and(Condition::lt(
+            &GameFields::FirstReleaseDate,
             end.timestamp(),
         ))
+        .and(Condition::any_of(&GameFields::GameType, [0u32, 4, 8, 9]))
+        .and(Condition::is_null(&GameFields::VersionParent));
+    let builder = QueryBuilder::new()
+        .fields(Game::core_fields())
+        .fields(&[
+            GameFields::FirstReleaseDate,
+            GameFields::GameType,
+            GameFields::Artworks,
+            GameFields::Cover,
+        ])
+        .filter(&filter)
         .limit(limit);
     let limit = u32::from(limit.get());
 
