@@ -16,6 +16,7 @@ igdb = { path = "igdb" }
 # Crate dependencies
 anyhow = "1.0.86"
 axum = { version = "0.8.0" }
+dotenv = "0.15.0"
 envy = "0.4.2"
 rustls = "0.23.12"
 sqlx = { version = "0.8.2", features = ["postgres", "runtime-tokio-rustls"] }
@@ -30,9 +31,6 @@ serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["time"] }
 tracing.workspace = true
-
-[dev-dependencies]
-dotenv = "0.15.0"
 
 [workspace.dependencies]
 rustc-hash = "2"
