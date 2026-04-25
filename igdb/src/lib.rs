@@ -5,7 +5,7 @@ use crate::error::{BuilderError, Error};
 use crate::models::AccessToken;
 use governor::{DefaultDirectRateLimiter, Quota, RateLimiter};
 pub use igdb_core::{AsStr, QueryFields};
-use igdb_types::{Game, GameType};
+use igdb_types::{Game, GameType, Genre, Platform};
 use reqwest::Method;
 use rustc_hash::FxHashSet;
 use serde::Deserialize;
@@ -131,6 +131,28 @@ impl<'config> Igdb<'config> {
         query_builder: Option<&QueryBuilder<GameType>>,
     ) -> Result<Vec<GameType>, Error> {
         let url = "https://api.igdb.com/v4/game_types";
+        let body = query_builder.map(QueryBuilder::build);
+        let result = self.post_request(url, body).await?;
+        let body = result.json().await?;
+        Ok(body)
+    }
+
+    pub async fn genres(
+        &self,
+        query_builder: Option<&QueryBuilder<Genre>>,
+    ) -> Result<Vec<Genre>, Error> {
+        let url = "https://api.igdb.com/v4/genres";
+        let body = query_builder.map(QueryBuilder::build);
+        let result = self.post_request(url, body).await?;
+        let body = result.json().await?;
+        Ok(body)
+    }
+
+    pub async fn platforms(
+        &self,
+        query_builder: Option<&QueryBuilder<Platform>>,
+    ) -> Result<Vec<Platform>, Error> {
+        let url = "https://api.igdb.com/v4/platforms";
         let body = query_builder.map(QueryBuilder::build);
         let result = self.post_request(url, body).await?;
         let body = result.json().await?;
