@@ -1,6 +1,5 @@
 use domain::{Game, GameId, GameType, GameTypeId};
 use igdb::models;
-use std::num::NonZeroU32;
 
 /// Converts an IGDB [`igdb::models::GameType`] into a [`domain::GameType`].
 /// Returns `None` if the `name` field is missing.
@@ -15,8 +14,7 @@ pub fn game_type_from_igdb(src: models::GameType) -> Option<GameType> {
 /// Returns `None` if any required field (`name`, `slug`, `game_type`, `first_release_date`,
 /// `created_at`, `updated_at`) is missing.
 pub fn game_from_igdb(src: models::Game) -> Option<Game> {
-    let id = NonZeroU32::new(src.id.0.get())?;
-    let kind = GameTypeId(src.game_type?);
+    let kind = GameTypeId(src.game_type?.0);
     let name: String = src.name?.into();
     let slug: String = src.slug?.into();
     let first_release_date = src.first_release_date?;
@@ -29,7 +27,7 @@ pub fn game_from_igdb(src: models::Game) -> Option<Game> {
     let platform_ids: Vec<u32> = src.platforms.into_iter().map(|p| p.0).collect();
 
     Some(Game {
-        id: GameId(id),
+        id: GameId(src.id.0),
         kind,
         slug,
         name,

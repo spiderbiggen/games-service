@@ -94,7 +94,7 @@ pub struct Game {
     pub bundles: Vec<u32>,
     /// GameType/properties/id
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub game_type: Option<u32>,
+    pub game_type: Option<GameTypeId>,
     /// Collection/properties/id
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub collections: Vec<u32>,

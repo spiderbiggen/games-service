@@ -219,12 +219,14 @@ pub async fn set_last_games_sync_at(pool: &PgPool, at: DateTime<Utc>) -> Result<
     Ok(())
 }
 
-pub async fn delete_game(pool: &PgPool, id: u32) -> Result<PgQueryResult> {
-    sqlx::query("DELETE FROM games WHERE id = $1")
-        .bind(i32::try_from(id).unwrap_or(i32::MAX))
-        .execute(pool)
-        .await
-        .map_err(Into::into)
+pub async fn delete_game(pool: &PgPool, id: NonZeroU32) -> Result<PgQueryResult> {
+    sqlx::query!(
+        "DELETE FROM games WHERE id = $1",
+        i32::try_from(id.get()).unwrap_or(i32::MAX),
+    )
+    .execute(pool)
+    .await
+    .map_err(Into::into)
 }
 
 pub async fn get_game(pool: &PgPool, id: u32) -> Result<Option<Game>> {

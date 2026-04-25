@@ -321,6 +321,7 @@ impl<Q: QueryFields> QueryBuilder<Q> {
         self
     }
 
+    /// Sets the pagination offset. An offset of `0` is treated as no offset (omitted from the query).
     #[must_use]
     pub fn offset(mut self, offset: u32) -> Self {
         self.offset = NonZeroU32::new(offset);
@@ -356,9 +357,9 @@ impl<Q: QueryFields> QueryBuilder<Q> {
     }
 
     #[must_use]
-    pub fn search_column(mut self, column: &'static str, query: impl Into<String>) -> Self {
+    pub fn search_column(mut self, column: &Q::Field, query: impl Into<String>) -> Self {
         self.search = Some(SearchQuery {
-            column: Some(column),
+            column: Some(column.as_str()),
             query: query.into(),
         });
         self
@@ -549,7 +550,7 @@ mod tests {
 
     #[test]
     fn query_builder_search_with_column() {
-        let builder = QueryBuilder::<Game>::new().search_column("name", "Zelda");
+        let builder = QueryBuilder::<Game>::new().search_column(&GameFields::Name, "Zelda");
         assert_eq!(builder.build(), "search name \"Zelda\";");
     }
 
