@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, kind, slug, name, first_release_date, total_rating,\n                    total_rating_count, created_at, updated_at\n             FROM games\n             WHERE ($1::INTEGER IS NULL OR kind = $1)\n               AND ($2::TEXT IS NULL OR name ILIKE $2)\n             ORDER BY first_release_date DESC\n             LIMIT $3 OFFSET $4",
+  "query": "SELECT id, kind, slug, name, summary, cover_image_id, genre_ids, platform_ids,\n       first_release_date, total_rating, total_rating_count,\n       created_at, updated_at\nFROM games\nWHERE (kind = $1 OR $1 IS NULL)\n  AND (name ILIKE '%' || $2 || '%' OR $2 IS NULL)\n  AND ($3 = ANY(genre_ids) OR $3 IS NULL)\n  AND ($4 = ANY(platform_ids) OR $4 IS NULL)\nORDER BY first_release_date ASC\nLIMIT $5 OFFSET $6\n",
   "describe": {
     "columns": [
       {
@@ -25,26 +25,46 @@
       },
       {
         "ordinal": 4,
+        "name": "summary",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "cover_image_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "genre_ids",
+        "type_info": "Int4Array"
+      },
+      {
+        "ordinal": 7,
+        "name": "platform_ids",
+        "type_info": "Int4Array"
+      },
+      {
+        "ordinal": 8,
         "name": "first_release_date",
         "type_info": "Timestamptz"
       },
       {
-        "ordinal": 5,
+        "ordinal": 9,
         "name": "total_rating",
         "type_info": "Float8"
       },
       {
-        "ordinal": 6,
+        "ordinal": 10,
         "name": "total_rating_count",
         "type_info": "Int4"
       },
       {
-        "ordinal": 7,
+        "ordinal": 11,
         "name": "created_at",
         "type_info": "Timestamptz"
       },
       {
-        "ordinal": 8,
+        "ordinal": 12,
         "name": "updated_at",
         "type_info": "Timestamptz"
       }
@@ -53,6 +73,8 @@
       "Left": [
         "Int4",
         "Text",
+        "Int4",
+        "Int4",
         "Int8",
         "Int8"
       ]
@@ -62,6 +84,10 @@
       false,
       false,
       false,
+      true,
+      true,
+      false,
+      false,
       false,
       true,
       true,
@@ -69,5 +95,5 @@
       false
     ]
   },
-  "hash": "70a10f4d9d8f90e4c591f702dd3e59bae3a09c96c850ff014828901d536c7e1b"
+  "hash": "abff49ced5aafca63e475585ebe36bddbf8186a4f8f00bdd153ade4df41a95bc"
 }

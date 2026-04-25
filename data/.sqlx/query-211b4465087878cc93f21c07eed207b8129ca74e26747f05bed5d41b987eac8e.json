@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO genres (id, name) VALUES ($1, $2)\n         ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "211b4465087878cc93f21c07eed207b8129ca74e26747f05bed5d41b987eac8e"
+}

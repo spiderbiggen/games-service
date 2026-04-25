@@ -1,3 +1,5 @@
+#![allow(clippy::cast_possible_wrap, clippy::cast_sign_loss)]
+
 use chrono::{DateTime, Utc};
 use domain::{Game, GameId, GameType, GameTypeId, Genre, Platform};
 use sqlx::PgPool;
@@ -50,7 +52,7 @@ struct GameRow {
 impl From<GameTypeRow> for GameType {
     fn from(row: GameTypeRow) -> Self {
         GameType {
-            id: GameTypeId(u32::try_from(row.id).unwrap_or(0)),
+            id: GameTypeId(row.id as u32),
             name: row.name,
         }
     }
@@ -60,30 +62,19 @@ impl TryFrom<GameRow> for Game {
     type Error = &'static str;
 
     fn try_from(row: GameRow) -> std::result::Result<Self, Self::Error> {
-        let id_u32 = u32::try_from(row.id).map_err(|_| "game id is negative")?;
-        let id = NonZeroU32::new(id_u32).ok_or("game id is zero")?;
+        let id = NonZeroU32::new(row.id as u32).ok_or("game id is zero")?;
         Ok(Game {
             id: GameId(id),
-            kind: GameTypeId(u32::try_from(row.kind).unwrap_or(0)),
+            kind: GameTypeId(row.kind as u32),
             slug: row.slug,
             name: row.name,
             summary: row.summary,
             cover_image_id: row.cover_image_id,
-            genre_ids: row
-                .genre_ids
-                .iter()
-                .filter_map(|&n| u32::try_from(n).ok())
-                .collect(),
-            platform_ids: row
-                .platform_ids
-                .iter()
-                .filter_map(|&n| u32::try_from(n).ok())
-                .collect(),
+            genre_ids: row.genre_ids.iter().map(|&n| n as u32).collect(),
+            platform_ids: row.platform_ids.iter().map(|&n| n as u32).collect(),
             first_release_date: row.first_release_date,
             total_rating: row.total_rating,
-            total_rating_count: row
-                .total_rating_count
-                .map(|n| u32::try_from(n).unwrap_or(0)),
+            total_rating_count: row.total_rating_count.map(|n| n as u32),
             created_at: row.created_at,
             updated_at: row.updated_at,
         })
@@ -95,13 +86,13 @@ impl TryFrom<GameRow> for Game {
 // ---------------------------------------------------------------------------
 
 pub async fn upsert_game_type(pool: &PgPool, game_type: &GameType) -> Result<PgQueryResult> {
-    sqlx::query(
+    sqlx::query!(
         "INSERT INTO game_types (id, name)
          VALUES ($1, $2)
          ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name",
+        game_type.id.0 as i32,
+        game_type.name
     )
-    .bind(i32::try_from(game_type.id.0).unwrap_or(i32::MAX))
-    .bind(&game_type.name)
     .execute(pool)
     .await
     .map_err(Into::into)
@@ -112,12 +103,12 @@ pub async fn upsert_game_type(pool: &PgPool, game_type: &GameType) -> Result<PgQ
 // ---------------------------------------------------------------------------
 
 pub async fn upsert_genre(pool: &PgPool, genre: &Genre) -> Result<PgQueryResult> {
-    sqlx::query(
+    sqlx::query!(
         "INSERT INTO genres (id, name) VALUES ($1, $2)
          ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name",
+        genre.id.0 as i32,
+        genre.name
     )
-    .bind(i32::try_from(genre.id.0).unwrap_or(i32::MAX))
-    .bind(&genre.name)
     .execute(pool)
     .await
     .map_err(Into::into)
@@ -128,12 +119,12 @@ pub async fn upsert_genre(pool: &PgPool, genre: &Genre) -> Result<PgQueryResult>
 // ---------------------------------------------------------------------------
 
 pub async fn upsert_platform(pool: &PgPool, platform: &Platform) -> Result<PgQueryResult> {
-    sqlx::query(
+    sqlx::query!(
         "INSERT INTO platforms (id, name) VALUES ($1, $2)
          ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name",
+        platform.id.0 as i32,
+        platform.name
     )
-    .bind(i32::try_from(platform.id.0).unwrap_or(i32::MAX))
-    .bind(&platform.name)
     .execute(pool)
     .await
     .map_err(Into::into)
@@ -144,18 +135,10 @@ pub async fn upsert_platform(pool: &PgPool, platform: &Platform) -> Result<PgQue
 // ---------------------------------------------------------------------------
 
 pub async fn upsert_game(pool: &PgPool, game: &Game) -> Result<PgQueryResult> {
-    let genre_ids: Vec<i32> = game
-        .genre_ids
-        .iter()
-        .map(|&n| i32::try_from(n).unwrap_or(i32::MAX))
-        .collect();
-    let platform_ids: Vec<i32> = game
-        .platform_ids
-        .iter()
-        .map(|&n| i32::try_from(n).unwrap_or(i32::MAX))
-        .collect();
+    let genre_ids: Vec<i32> = game.genre_ids.iter().map(|&n| n as i32).collect();
+    let platform_ids: Vec<i32> = game.platform_ids.iter().map(|&n| n as i32).collect();
 
-    sqlx::query(
+    sqlx::query!(
         "INSERT INTO games
              (id, kind, slug, name, summary, cover_image_id, genre_ids, platform_ids,
               first_release_date, total_rating, total_rating_count,
@@ -174,23 +157,20 @@ pub async fn upsert_game(pool: &PgPool, game: &Game) -> Result<PgQueryResult> {
              total_rating_count = EXCLUDED.total_rating_count,
              created_at         = EXCLUDED.created_at,
              updated_at         = EXCLUDED.updated_at",
+        game.id.0.get() as i32,
+        game.kind.0 as i32,
+        game.slug,
+        game.name,
+        game.summary.as_deref(),
+        game.cover_image_id.as_deref(),
+        &genre_ids,
+        &platform_ids,
+        game.first_release_date,
+        game.total_rating,
+        game.total_rating_count.map(|n| n as i32),
+        game.created_at,
+        game.updated_at
     )
-    .bind(i32::try_from(game.id.0.get()).unwrap_or(i32::MAX))
-    .bind(i32::try_from(game.kind.0).unwrap_or(i32::MAX))
-    .bind(&game.slug)
-    .bind(&game.name)
-    .bind(game.summary.as_deref())
-    .bind(game.cover_image_id.as_deref())
-    .bind(&genre_ids)
-    .bind(&platform_ids)
-    .bind(game.first_release_date)
-    .bind(game.total_rating)
-    .bind(
-        game.total_rating_count
-            .map(|n| i32::try_from(n).unwrap_or(i32::MAX)),
-    )
-    .bind(game.created_at)
-    .bind(game.updated_at)
     .execute(pool)
     .await
     .map_err(Into::into)
@@ -203,41 +183,40 @@ pub async fn upsert_game(pool: &PgPool, game: &Game) -> Result<PgQueryResult> {
 /// Returns the timestamp of the last successful games sync, or `None` if no
 /// sync has completed yet (i.e. the next sync should be a full sync).
 pub async fn get_last_games_sync_at(pool: &PgPool) -> Result<Option<DateTime<Utc>>> {
-    let row: Option<(Option<DateTime<Utc>>,)> =
-        sqlx::query_as("SELECT last_games_sync_at FROM sync_state WHERE id = 1")
-            .fetch_optional(pool)
-            .await?;
-    Ok(row.and_then(|(ts,)| ts))
+    let row = sqlx::query!("SELECT last_games_sync_at FROM sync_state WHERE id = 1")
+        .fetch_optional(pool)
+        .await?;
+    Ok(row.and_then(|r| r.last_games_sync_at))
 }
 
 /// Persists the timestamp of a completed games sync.
 pub async fn set_last_games_sync_at(pool: &PgPool, at: DateTime<Utc>) -> Result<()> {
-    sqlx::query("UPDATE sync_state SET last_games_sync_at = $1 WHERE id = 1")
-        .bind(at)
-        .execute(pool)
-        .await?;
+    sqlx::query!(
+        "UPDATE sync_state SET last_games_sync_at = $1 WHERE id = 1",
+        at
+    )
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
 pub async fn delete_game(pool: &PgPool, id: NonZeroU32) -> Result<PgQueryResult> {
-    sqlx::query!(
-        "DELETE FROM games WHERE id = $1",
-        i32::try_from(id.get()).unwrap_or(i32::MAX),
-    )
-    .execute(pool)
-    .await
-    .map_err(Into::into)
+    sqlx::query!("DELETE FROM games WHERE id = $1", id.get() as i32)
+        .execute(pool)
+        .await
+        .map_err(Into::into)
 }
 
 pub async fn get_game(pool: &PgPool, id: u32) -> Result<Option<Game>> {
-    let row: Option<GameRow> = sqlx::query_as(
+    let row = sqlx::query_as!(
+        GameRow,
         "SELECT id, kind, slug, name, summary, cover_image_id, genre_ids, platform_ids,
                 first_release_date, total_rating, total_rating_count,
                 created_at, updated_at
          FROM games
          WHERE id = $1",
+        id as i32
     )
-    .bind(i32::try_from(id).unwrap_or(i32::MAX))
     .fetch_optional(pool)
     .await?;
     Ok(row.and_then(|r| Game::try_from(r).ok()))
@@ -274,46 +253,58 @@ pub struct ListGamesQuery {
 }
 
 pub async fn list_games(pool: &PgPool, query: ListGamesQuery) -> Result<Vec<Game>> {
-    let mut qb = sqlx::QueryBuilder::new(
-        "SELECT id, kind, slug, name, summary, cover_image_id, genre_ids, platform_ids,
-                first_release_date, total_rating, total_rating_count, created_at, updated_at
-         FROM games WHERE true",
-    );
-    if let Some(k) = query.kind {
-        qb.push(" AND kind = ")
-            .push_bind(i32::try_from(k).unwrap_or(i32::MAX));
-    }
-    if let Some(name) = &query.name {
-        qb.push(" AND name ILIKE ").push_bind(format!("%{name}%"));
-    }
-    if let Some(g) = query.genre_id {
-        qb.push(" AND ")
-            .push_bind(i32::try_from(g).unwrap_or(i32::MAX))
-            .push(" = ANY(genre_ids)");
-    }
-    if let Some(p) = query.platform_id {
-        qb.push(" AND ")
-            .push_bind(i32::try_from(p).unwrap_or(i32::MAX))
-            .push(" = ANY(platform_ids)");
-    }
-    match (query.sort_by, query.sort_order) {
+    let kind = query.kind.map(|k| k as i32);
+    let name = query.name.as_deref();
+    let genre_id = query.genre_id.map(|g| g as i32);
+    let platform_id = query.platform_id.map(|p| p as i32);
+    let limit = i64::from(query.limit);
+    let offset = i64::from(query.offset);
+
+    let rows: Vec<GameRow> = match (query.sort_by, query.sort_order) {
         (SortField::FirstReleaseDate, SortOrder::Asc) => {
-            qb.push(" ORDER BY first_release_date ASC");
+            sqlx::query_file_as!(
+                GameRow,
+                "queries/list_games_first_release_date_asc.sql",
+                kind,
+                name,
+                genre_id,
+                platform_id,
+                limit,
+                offset
+            )
+            .fetch_all(pool)
+            .await?
         }
         (SortField::FirstReleaseDate, SortOrder::Desc) => {
-            qb.push(" ORDER BY first_release_date DESC");
+            sqlx::query_file_as!(
+                GameRow,
+                "queries/list_games_first_release_date_desc.sql",
+                kind,
+                name,
+                genre_id,
+                platform_id,
+                limit,
+                offset
+            )
+            .fetch_all(pool)
+            .await?
         }
-        (SortField::TotalRating, SortOrder::Asc) => {
-            qb.push(" ORDER BY total_rating ASC NULLS LAST");
+        (SortField::TotalRating, _) => {
+            sqlx::query_file_as!(
+                GameRow,
+                "queries/list_games_total_rating_desc.sql",
+                kind,
+                name,
+                genre_id,
+                platform_id,
+                limit,
+                offset
+            )
+            .fetch_all(pool)
+            .await?
         }
-        (SortField::TotalRating, SortOrder::Desc) => {
-            qb.push(" ORDER BY total_rating DESC NULLS LAST");
-        }
-    }
-    qb.push(" LIMIT ").push_bind(i64::from(query.limit));
-    qb.push(" OFFSET ").push_bind(i64::from(query.offset));
+    };
 
-    let rows: Vec<GameRow> = qb.build_query_as().fetch_all(pool).await?;
     Ok(rows
         .into_iter()
         .filter_map(|r| Game::try_from(r).ok())

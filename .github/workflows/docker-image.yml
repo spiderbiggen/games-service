@@ -20,6 +20,8 @@ jobs:
   build:
     runs-on: ${{ matrix.info.os }}
     timeout-minutes: 18
+    env:
+      SQLX_OFFLINE: true
     outputs:
       executable: target/${{ matrix.info.target }}/release/games-service
     strategy:
