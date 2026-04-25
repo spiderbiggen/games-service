@@ -46,6 +46,8 @@ pub struct ListGamesParams {
     offset: u32,
     kind: Option<u32>,
     name: Option<String>,
+    genre_id: Option<u32>,
+    platform_id: Option<u32>,
     sort_by: Option<SortByParam>,
     order: Option<OrderParam>,
 }
@@ -85,6 +87,8 @@ async fn list_games(
         offset: params.offset,
         kind: params.kind,
         name: params.name,
+        genre_id: params.genre_id,
+        platform_id: params.platform_id,
         sort_by,
         sort_order,
     };

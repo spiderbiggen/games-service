@@ -462,6 +462,70 @@ impl Debug for Game {
 }
 
 #[derive(Serialize, Deserialize, FieldNames)]
+pub struct Genre {
+    pub id: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<Box<str>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checksum: Option<Uuid>,
+}
+
+impl QueryFields for Genre {
+    type Field = GenreFields;
+
+    fn core_fields() -> &'static [GenreFields] {
+        static FIELDS: &[GenreFields] = &[GenreFields::Name, GenreFields::Checksum];
+        FIELDS
+    }
+}
+
+impl Debug for Genre {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut dbg = f.debug_struct("Genre");
+        dbg.field("id", &self.id);
+        if let Some(name) = &self.name {
+            dbg.field("name", name);
+        }
+        if let Some(checksum) = &self.checksum {
+            dbg.field("checksum", checksum);
+        }
+        dbg.finish()
+    }
+}
+
+#[derive(Serialize, Deserialize, FieldNames)]
+pub struct Platform {
+    pub id: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<Box<str>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checksum: Option<Uuid>,
+}
+
+impl QueryFields for Platform {
+    type Field = PlatformFields;
+
+    fn core_fields() -> &'static [PlatformFields] {
+        static FIELDS: &[PlatformFields] = &[PlatformFields::Name, PlatformFields::Checksum];
+        FIELDS
+    }
+}
+
+impl Debug for Platform {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut dbg = f.debug_struct("Platform");
+        dbg.field("id", &self.id);
+        if let Some(name) = &self.name {
+            dbg.field("name", name);
+        }
+        if let Some(checksum) = &self.checksum {
+            dbg.field("checksum", checksum);
+        }
+        dbg.finish()
+    }
+}
+
+#[derive(Serialize, Deserialize, FieldNames)]
 pub struct GameType {
     pub id: GameTypeId,
     #[serde(rename = "type")]
@@ -499,85 +563,6 @@ impl Debug for GameType {
         }
         if let Some(updated_at) = &self.updated_at {
             f.field("updated_at", updated_at);
-        }
-        if let Some(checksum) = &self.checksum {
-            f.field("checksum", checksum);
-        }
-        f.finish()
-    }
-}
-
-#[derive(Serialize, Deserialize, FieldNames)]
-pub struct Genre {
-    pub id: GenreId,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub name: Option<Box<str>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub slug: Option<Box<str>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub checksum: Option<Uuid>,
-}
-
-impl QueryFields for Genre {
-    type Field = GenreFields;
-
-    fn core_fields() -> &'static [GenreFields] {
-        static FIELDS: &[GenreFields] =
-            &[GenreFields::Name, GenreFields::Slug, GenreFields::Checksum];
-        FIELDS
-    }
-}
-
-impl Debug for Genre {
-    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let mut f = fmt.debug_struct("Genre");
-        f.field("id", &self.id);
-        if let Some(name) = &self.name {
-            f.field("name", name);
-        }
-        if let Some(slug) = &self.slug {
-            f.field("slug", slug);
-        }
-        if let Some(checksum) = &self.checksum {
-            f.field("checksum", checksum);
-        }
-        f.finish()
-    }
-}
-
-#[derive(Serialize, Deserialize, FieldNames)]
-pub struct Platform {
-    pub id: PlatformId,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub name: Option<Box<str>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub slug: Option<Box<str>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub checksum: Option<Uuid>,
-}
-
-impl QueryFields for Platform {
-    type Field = PlatformFields;
-
-    fn core_fields() -> &'static [PlatformFields] {
-        static FIELDS: &[PlatformFields] = &[
-            PlatformFields::Name,
-            PlatformFields::Slug,
-            PlatformFields::Checksum,
-        ];
-        FIELDS
-    }
-}
-
-impl Debug for Platform {
-    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let mut f = fmt.debug_struct("Platform");
-        f.field("id", &self.id);
-        if let Some(name) = &self.name {
-            f.field("name", name);
-        }
-        if let Some(slug) = &self.slug {
-            f.field("slug", slug);
         }
         if let Some(checksum) = &self.checksum {
             f.field("checksum", checksum);
