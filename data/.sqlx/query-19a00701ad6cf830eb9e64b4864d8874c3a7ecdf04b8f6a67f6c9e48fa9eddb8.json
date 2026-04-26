@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, kind, slug, name, first_release_date, total_rating,\n                    total_rating_count, created_at, updated_at\n             FROM games\n             WHERE ($1::INTEGER IS NULL OR kind = $1)\n               AND ($2::TEXT IS NULL OR name ILIKE $2)\n             ORDER BY first_release_date ASC\n             LIMIT $3 OFFSET $4",
+  "query": "SELECT id, kind, slug, name, summary, cover_image_id, genre_ids, platform_ids,\n                first_release_date, total_rating, total_rating_count,\n                created_at, updated_at\n         FROM games\n         WHERE id = $1",
   "describe": {
     "columns": [
       {
@@ -25,41 +25,62 @@
       },
       {
         "ordinal": 4,
+        "name": "summary",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "cover_image_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "genre_ids",
+        "type_info": "Int4Array"
+      },
+      {
+        "ordinal": 7,
+        "name": "platform_ids",
+        "type_info": "Int4Array"
+      },
+      {
+        "ordinal": 8,
         "name": "first_release_date",
         "type_info": "Timestamptz"
       },
       {
-        "ordinal": 5,
+        "ordinal": 9,
         "name": "total_rating",
         "type_info": "Float8"
       },
       {
-        "ordinal": 6,
+        "ordinal": 10,
         "name": "total_rating_count",
         "type_info": "Int4"
       },
       {
-        "ordinal": 7,
+        "ordinal": 11,
         "name": "created_at",
         "type_info": "Timestamptz"
       },
       {
-        "ordinal": 8,
+        "ordinal": 12,
         "name": "updated_at",
         "type_info": "Timestamptz"
       }
     ],
     "parameters": {
       "Left": [
-        "Int4",
-        "Text",
-        "Int8",
-        "Int8"
+        "Int4"
       ]
     },
     "nullable": [
       false,
       false,
+      false,
+      false,
+      true,
+      true,
       false,
       false,
       false,
@@ -69,5 +90,5 @@
       false
     ]
   },
-  "hash": "b1818edfe40bab189a8fb73f9c8410f501a8070c705ec12e0144f97f3744c0c8"
+  "hash": "19a00701ad6cf830eb9e64b4864d8874c3a7ecdf04b8f6a67f6c9e48fa9eddb8"
 }
