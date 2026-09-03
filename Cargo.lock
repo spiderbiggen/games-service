@@ -1158,7 +1158,7 @@ version = "0.1.0"
 dependencies = [
  "igdb-core",
  "quote",
- "syn 2.0.119",
+ "syn 3.0.0",
 ]
 
 [[package]]
