@@ -44,12 +44,12 @@ async fn handle_webhook(
     Json(payload): Json<WebhookPayload>,
 ) -> impl IntoResponse {
     // Validate secret header when configured.
-    if let Some(ref expected_secret) = state.config.igdb_webhook_secret {
+    if let Some(expected_secret) = state.webhook_secret {
         let provided = headers
             .get("X-Secret")
             .and_then(|v| v.to_str().ok())
             .unwrap_or("");
-        if provided != expected_secret.as_str() {
+        if provided != expected_secret {
             return StatusCode::UNAUTHORIZED;
         }
     }
