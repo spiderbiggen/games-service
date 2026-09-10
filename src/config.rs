@@ -28,7 +28,9 @@ impl From<Config> for IgdbConfig {
         IgdbConfig {
             client_id: Box::leak(value.igdb_client_id.into_boxed_str()),
             client_secret: Box::leak(value.igdb_client_secret.into_boxed_str()),
-            webhook_secret: value.igdb_webhook_secret.map(|s| &*Box::leak(s.into_boxed_str())),
+            webhook_secret: value
+                .igdb_webhook_secret
+                .map(|s| &*Box::leak(s.into_boxed_str())),
         }
     }
 }
