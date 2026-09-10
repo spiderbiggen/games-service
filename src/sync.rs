@@ -1,5 +1,6 @@
 use crate::convert::{game_from_igdb, game_type_from_igdb};
 use chrono::{DateTime, Utc};
+use data::PgPool;
 use domain::{Genre, GenreId, Platform, PlatformId};
 use igdb::filter::Condition;
 use igdb::models::{
@@ -7,7 +8,6 @@ use igdb::models::{
     GenreFields, Platform as IgdbPlatform, PlatformFields,
 };
 use igdb::{Igdb, Limit, QueryBuilder, QueryFields};
-use sqlx::PgPool;
 use std::num::NonZeroU32;
 use tokio::sync::mpsc;
 use tracing::{error, info, warn};

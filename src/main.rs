@@ -6,8 +6,8 @@ mod sync;
 use crate::config::Config;
 use axum::Router;
 use axum::http::header;
+use data::{PgPool, PgPoolOptions};
 use igdb::Igdb;
-use sqlx::PgPool;
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
@@ -51,9 +51,7 @@ async fn main() -> anyhow::Result<()> {
     let config = envy::from_env::<Config>()?;
 
     // Connect to PostgreSQL and run pending migrations.
-    let pool = sqlx::postgres::PgPoolOptions::new()
-        .connect(&config.database_url)
-        .await?;
+    let pool = PgPoolOptions::new().connect(&config.database_url).await?;
     data::run_migrations(&pool).await?;
 
     // Leak credential strings so `Igdb<'static>` can be constructed.
