@@ -10,7 +10,7 @@ use igdb::models::{
 use igdb::{Igdb, Limit, QueryBuilder, QueryFields};
 use std::num::NonZeroU32;
 use tokio::sync::mpsc;
-use tracing::{error, info, warn};
+use tracing::{debug, error, info, warn};
 
 const CONCURRENCY: u32 = 4;
 /// Main Game (0), Standalone Expansion (4), Remake (8), Remaster (9)
@@ -230,9 +230,14 @@ async fn sync_games(
         for game in games {
             match game_from_igdb(game) {
                 Some(domain_game) => {
-                    total += 1;
                     if let Err(e) = data::upsert_game(pool, &domain_game).await {
                         warn!("failed to upsert game {}: {e}", domain_game.id.0);
+                        skipped += 1;
+                        continue;
+                    }
+                    total += 1;
+                    if total.is_multiple_of(500) {
+                        debug!("synced {total} games");
                     }
                 }
                 None => skipped += 1,
