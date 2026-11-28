@@ -45,7 +45,7 @@ Only game types 0, 4, 8 and 9 (main game, standalone expansion, remake, remaster
 
 The release check in `games_filter` is needed because unreleased games are excluded, and reaching a release date may not change `updated_at`. `last_games_sync_at` only advances if every game request and upsert succeeds, so a game that always fails to save keeps it from advancing. Failed genre, platform and game type upserts are only logged, since those are re-fetched on every run.
 
-Polling cannot detect deletions. They only arrive through `POST /webhooks/igdb/games?method=delete`. The webhook checks `X-Secret` only when `IGDB_WEBHOOK_SECRET` is set; without it the endpoint accepts unauthenticated requests, including deletes. It responds before the update or delete has run.
+Polling cannot detect deletions. They only arrive through `POST /webhooks/igdb/games?method=delete`. The webhook rejects every request unless `X-Secret` matches `IGDB_WEBHOOK_SECRET`, and a missing or blank secret disables it. It responds before the update or delete has run. Create and update events use the same eligibility filter as the sync (`eligible_games_filter`); a stored game that stops matching is left unchanged. Request tracing logs headers, so add any new secret-carrying header to `sensitive_headers_layers` in `src/main.rs`.
 
 ## Conventions
 

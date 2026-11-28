@@ -8,6 +8,9 @@ use serde::Deserialize;
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
+/// Header in which IGDB sends the webhook secret.
+pub const SECRET_HEADER: &str = "x-secret";
+
 pub fn router() -> Router<Arc<AppState>> {
     Router::new().route("/webhooks/igdb/games", post(handle_webhook))
 }
@@ -34,6 +37,7 @@ struct WebhookPayload {
 /// `POST /webhooks/igdb/games?method=create|update|delete`
 ///
 /// Validates the `X-Secret` header, then upserts or deletes the game in the local database.
+/// Every request is rejected with `401 Unauthorized` if no secret is configured.
 /// Responds with `200 OK` immediately; IGDB retries on non-2xx.
 ///
 /// Note: IGDB webhooks require a paid plan. Configure `IGDB_WEBHOOK_SECRET` in the environment.
@@ -43,15 +47,9 @@ async fn handle_webhook(
     headers: HeaderMap,
     Json(payload): Json<WebhookPayload>,
 ) -> impl IntoResponse {
-    // Validate secret header when configured.
-    if let Some(expected_secret) = state.webhook_secret {
-        let provided = headers
-            .get("X-Secret")
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("");
-        if provided != expected_secret {
-            return StatusCode::UNAUTHORIZED;
-        }
+    let provided = headers.get(SECRET_HEADER).and_then(|v| v.to_str().ok());
+    if !is_authorized(state.webhook_secret, provided) {
+        return StatusCode::UNAUTHORIZED;
     }
 
     let id = payload.id;
@@ -76,4 +74,47 @@ async fn handle_webhook(
     }
 
     StatusCode::OK
+}
+
+/// Whether the webhook is enabled, which requires a secret that isn't blank.
+pub fn is_configured(secret: Option<&str>) -> bool {
+    secret.is_some_and(|secret| !secret.trim().is_empty())
+}
+
+/// Whether a request may use the webhook. Nothing is authorized while the webhook
+/// is disabled.
+fn is_authorized(expected: Option<&str>, provided: Option<&str>) -> bool {
+    is_configured(expected) && provided == expected
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matching_secret_is_authorized() {
+        assert!(is_authorized(Some("secret"), Some("secret")));
+    }
+
+    #[test]
+    fn wrong_or_missing_secret_is_rejected() {
+        assert!(!is_authorized(Some("secret"), Some("wrong")));
+        assert!(!is_authorized(Some("secret"), Some("")));
+        assert!(!is_authorized(Some("secret"), None));
+    }
+
+    #[test]
+    fn unconfigured_secret_rejects_everything() {
+        assert!(!is_authorized(None, None));
+        assert!(!is_authorized(None, Some("")));
+        assert!(!is_authorized(None, Some("secret")));
+    }
+
+    #[test]
+    fn blank_secret_rejects_everything() {
+        for blank in ["", "  "] {
+            assert!(!is_authorized(Some(blank), None));
+            assert!(!is_authorized(Some(blank), Some(blank)));
+        }
+    }
 }
