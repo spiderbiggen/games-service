@@ -33,7 +33,7 @@ All configuration is read from environment variables. A `.env` file in the worki
 | `IGDB_CLIENT_ID`       | ✅        | —       | Twitch / IGDB OAuth client ID                                      |
 | `IGDB_CLIENT_SECRET`   | ✅        | —       | Twitch / IGDB OAuth client secret                                  |
 | `SYNC_INTERVAL_HOURS`  |          | `24`    | Hours between full IGDB syncs                                      |
-| `IGDB_WEBHOOK_SECRET`  |          | —       | Secret for validating incoming IGDB webhooks (paid IGDB plan only) |
+| `IGDB_WEBHOOK_SECRET`  |          | —       | Secret for validating incoming IGDB webhooks (paid IGDB plan only). The webhook rejects all requests if unset or blank |
 
 ## Running
 
@@ -92,7 +92,7 @@ Returns a single game by its IGDB ID, or `404` if not found.
 
 ### `POST /webhooks/igdb/games?method=create|update|delete`
 
-Receives IGDB webhook events. Requires the `X-Secret` header to match `IGDB_WEBHOOK_SECRET`. Responds `200` immediately and processes the event asynchronously. Requires a paid IGDB plan to register webhooks.
+Receives IGDB webhook events. Requires the `X-Secret` header to match `IGDB_WEBHOOK_SECRET`; if that is unset or blank, every request is rejected with `401`. Create and update events only store released games that match the [sync filters](#how-it-works). Responds `200` immediately and processes the event asynchronously. Requires a paid IGDB plan to register webhooks.
 
 ## Development
 

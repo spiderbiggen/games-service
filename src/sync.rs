@@ -254,12 +254,7 @@ async fn sync_games(
 /// check is needed because unreleased games are excluded, and reaching the release
 /// date does not necessarily change `updated_at`.
 fn games_filter(since: Option<DateTime<Utc>>, now: DateTime<Utc>) -> Filter<IgdbGame> {
-    let filter = Condition::lt(&GameFields::FirstReleaseDate, now.timestamp())
-        .and(Condition::any_of(
-            &GameFields::GameType,
-            SYNCED_GAME_TYPES.iter().copied(),
-        ))
-        .and(Condition::is_null(&GameFields::VersionParent));
+    let filter = eligible_games_filter(now);
 
     match since {
         None => filter,
@@ -267,6 +262,22 @@ fn games_filter(since: Option<DateTime<Utc>>, now: DateTime<Utc>) -> Filter<Igdb
             Condition::gte(&GameFields::FirstReleaseDate, ts.timestamp()),
         )),
     }
+}
+
+/// Matches the games that belong in the database: released, of a synced game type
+/// and not a version of another game.
+fn eligible_games_filter(now: DateTime<Utc>) -> Filter<IgdbGame> {
+    Condition::lt(&GameFields::FirstReleaseDate, now.timestamp())
+        .and(Condition::any_of(
+            &GameFields::GameType,
+            SYNCED_GAME_TYPES.iter().copied(),
+        ))
+        .and(Condition::is_null(&GameFields::VersionParent))
+}
+
+/// Matches the game with `id`, only if it is eligible to be synced.
+fn single_game_filter(id: NonZeroU32, now: DateTime<Utc>) -> Filter<IgdbGame> {
+    Condition::eq(&GameFields::Id, i64::from(id.get())).and(eligible_games_filter(now))
 }
 
 /// Waits for all workers and returns how many returned an error or panicked.
@@ -296,12 +307,15 @@ fn check_games_sync(failed_workers: usize, failed_upserts: usize) -> anyhow::Res
 
 /// Fetches a single game from IGDB by ID and upserts it into the local database.
 /// Used for webhook-triggered incremental updates.
+///
+/// A game that is not eligible to be synced is not added. If it is already stored,
+/// it is left unchanged.
 pub async fn sync_single_game(
     igdb: &Igdb<'static>,
     pool: &PgPool,
     id: NonZeroU32,
 ) -> anyhow::Result<()> {
-    let filter = Condition::eq(&GameFields::Id, i64::from(id.get()));
+    let filter = single_game_filter(id, Utc::now());
     let builder = QueryBuilder::<IgdbGame>::new()
         .fields(IgdbGame::core_fields())
         .fields(&[
@@ -325,7 +339,7 @@ pub async fn sync_single_game(
             }
             None => warn!("game {id} from IGDB is missing required fields; skipping"),
         },
-        None => warn!("game {id} not found in IGDB"),
+        None => warn!("game {id} was not found in IGDB or is not eligible to be synced"),
     }
     Ok(())
 }
@@ -369,6 +383,19 @@ mod tests {
             concat!(
                 "first_release_date < 2000 & game_type = (0,4,8,9) & version_parent = null",
                 " & (updated_at > 1000 | first_release_date >= 1000)"
+            )
+        );
+    }
+
+    #[test]
+    fn single_game_filter_only_matches_eligible_games() {
+        let id = NonZeroU32::new(42).unwrap();
+        let filter = single_game_filter(id, timestamp(2000));
+        assert_eq!(
+            &*filter.render(),
+            concat!(
+                "id = 42 & first_release_date < 2000 & game_type = (0,4,8,9)",
+                " & version_parent = null"
             )
         );
     }

@@ -5,7 +5,7 @@ mod sync;
 
 use crate::config::{Config, IgdbConfig};
 use axum::Router;
-use axum::http::header;
+use axum::http::{HeaderName, header};
 use data::{PgPool, PgPoolOptions};
 use igdb::Igdb;
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
@@ -42,6 +42,9 @@ async fn main() -> anyhow::Result<()> {
     let sync_interval = Duration::from_secs(config.sync_interval_hours * 3600);
 
     let state = get_app_state(config)?;
+    if !routes::webhook::is_configured(state.webhook_secret) {
+        tracing::warn!("IGDB_WEBHOOK_SECRET is not set or blank; the webhook is disabled");
+    }
     data::run_migrations(&state.pool).await?;
 
     start_sync(state.igdb.clone(), state.pool.clone(), sync_interval);
@@ -129,8 +132,45 @@ fn sensitive_headers_layers() -> (
         header::PROXY_AUTHORIZATION,
         header::COOKIE,
         header::SET_COOKIE,
+        HeaderName::from_static(routes::webhook::SECRET_HEADER),
     ]);
     let request_layer = SetSensitiveRequestHeadersLayer::from_shared(Arc::clone(&headers));
     let response_layer = SetSensitiveResponseHeadersLayer::from_shared(Arc::clone(&headers));
     (request_layer, response_layer)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::Body;
+    use axum::http::{HeaderMap, Request};
+    use axum::routing::get;
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn webhook_secret_header_is_hidden_from_logs() {
+        let (request_layer, _) = sensitive_headers_layers();
+        let app: Router = Router::new()
+            .route(
+                "/",
+                get(|headers: HeaderMap| async move { format!("{headers:?}") }),
+            )
+            .layer(request_layer);
+        let request = Request::get("/")
+            .header(routes::webhook::SECRET_HEADER, "super-secret")
+            .body(Body::empty())
+            .unwrap();
+
+        let response = app.oneshot(request).await.unwrap();
+        let body = axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .unwrap();
+        let printed = String::from_utf8(body.to_vec()).unwrap();
+
+        assert!(
+            printed.contains(routes::webhook::SECRET_HEADER),
+            "{printed}"
+        );
+        assert!(!printed.contains("super-secret"), "{printed}");
+    }
 }
