@@ -7,9 +7,10 @@ use igdb::models::{
     Game as IgdbGame, GameFields, GameType as IgdbGameType, GameTypeFields, Genre as IgdbGenre,
     GenreFields, Platform as IgdbPlatform, PlatformFields,
 };
-use igdb::{Igdb, Limit, QueryBuilder, QueryFields};
+use igdb::{Filter, Igdb, Limit, QueryBuilder, QueryFields};
 use std::num::NonZeroU32;
 use tokio::sync::mpsc;
+use tokio::task::JoinSet;
 use tracing::{debug, error, info, warn};
 
 const CONCURRENCY: u32 = 4;
@@ -19,8 +20,11 @@ const SYNCED_GAME_TYPES: [u32; 4] = [0, 4, 8, 9];
 /// Syncs game types, genres, platforms, and games from IGDB into the local database.
 ///
 /// On the first run (no prior sync recorded) a full sync is performed.
-/// On subsequent runs only games whose `updated_at` is newer than the last
+/// On subsequent runs only games that were updated or released since the last
 /// successful sync are fetched — this is the incremental path.
+///
+/// The sync time is only recorded if every game request and upsert succeeded,
+/// so a failed run is covered again by the next one.
 ///
 /// Deletions cannot be detected via polling; they are handled by IGDB webhooks.
 ///
@@ -31,7 +35,7 @@ pub async fn run_sync(igdb: &Igdb<'static>, pool: &PgPool) -> anyhow::Result<()>
 
     match since {
         None => info!("starting full sync (no prior sync recorded)"),
-        Some(ts) => info!("starting incremental sync (changes since {ts})"),
+        Some(ts) => info!("starting incremental sync (updates and releases since {ts})"),
     }
 
     sync_genres(igdb, pool).await?;
@@ -164,17 +168,7 @@ async fn sync_games(
     let limit_u32 = u32::from(limit.get());
     let offset_delta = CONCURRENCY * limit_u32;
 
-    let now = Utc::now();
-    let mut filter = Condition::lt(&GameFields::FirstReleaseDate, now.timestamp())
-        .and(Condition::any_of(
-            &GameFields::GameType,
-            SYNCED_GAME_TYPES.iter().copied(),
-        ))
-        .and(Condition::is_null(&GameFields::VersionParent));
-
-    if let Some(ts) = since {
-        filter = filter.and(Condition::gt(&GameFields::UpdatedAt, ts.timestamp()));
-    }
+    let filter = games_filter(since, Utc::now());
 
     let base_builder = QueryBuilder::<IgdbGame>::new()
         .fields(IgdbGame::core_fields())
@@ -194,13 +188,14 @@ async fn sync_games(
 
     let (tx, mut rx) = mpsc::channel::<Vec<IgdbGame>>(CONCURRENCY as usize);
 
+    let mut workers = JoinSet::new();
     for worker_id in 0..CONCURRENCY {
         let igdb = igdb.clone();
         let tx = tx.clone();
         let mut offset = limit_u32 * worker_id;
         let mut builder = base_builder.clone().offset(offset);
 
-        tokio::spawn(async move {
+        workers.spawn(async move {
             loop {
                 match igdb.games(Some(&builder)).await {
                     Ok(games) => {
@@ -216,23 +211,25 @@ async fn sync_games(
                     }
                     Err(e) => {
                         error!("[worker {worker_id}] IGDB request failed: {e}");
-                        break;
+                        return Err(e);
                     }
                 }
             }
+            Ok(())
         });
     }
     drop(tx);
 
     let mut total = 0usize;
     let mut skipped = 0usize;
+    let mut failed_upserts = 0usize;
     while let Some(games) = rx.recv().await {
         for game in games {
             match game_from_igdb(game) {
                 Some(domain_game) => {
                     if let Err(e) = data::upsert_game(pool, &domain_game).await {
                         warn!("failed to upsert game {}: {e}", domain_game.id.0);
-                        skipped += 1;
+                        failed_upserts += 1;
                         continue;
                     }
                     total += 1;
@@ -246,6 +243,54 @@ async fn sync_games(
     }
 
     info!("synced {total} games ({skipped} skipped due to missing required fields)");
+
+    let failed_workers = count_failed_workers(workers).await;
+    check_games_sync(failed_workers, failed_upserts)
+}
+
+/// Builds the IGDB filter for the games to sync.
+///
+/// With `since` set, this matches games updated or released since then. The release
+/// check is needed because unreleased games are excluded, and reaching the release
+/// date does not necessarily change `updated_at`.
+fn games_filter(since: Option<DateTime<Utc>>, now: DateTime<Utc>) -> Filter<IgdbGame> {
+    let filter = Condition::lt(&GameFields::FirstReleaseDate, now.timestamp())
+        .and(Condition::any_of(
+            &GameFields::GameType,
+            SYNCED_GAME_TYPES.iter().copied(),
+        ))
+        .and(Condition::is_null(&GameFields::VersionParent));
+
+    match since {
+        None => filter,
+        Some(ts) => filter.and(Condition::gt(&GameFields::UpdatedAt, ts.timestamp()).or(
+            Condition::gte(&GameFields::FirstReleaseDate, ts.timestamp()),
+        )),
+    }
+}
+
+/// Waits for all workers and returns how many returned an error or panicked.
+async fn count_failed_workers<E: 'static>(mut workers: JoinSet<Result<(), E>>) -> usize {
+    let mut failed = 0;
+    while let Some(result) = workers.join_next().await {
+        match result {
+            Ok(Ok(())) => {}
+            // The worker has already logged its error.
+            Ok(Err(_)) => failed += 1,
+            Err(e) => {
+                error!("games sync worker did not complete: {e}");
+                failed += 1;
+            }
+        }
+    }
+    failed
+}
+
+fn check_games_sync(failed_workers: usize, failed_upserts: usize) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        failed_workers == 0 && failed_upserts == 0,
+        "games sync incomplete: {failed_workers} failed workers, {failed_upserts} failed upserts"
+    );
     Ok(())
 }
 
@@ -297,4 +342,61 @@ fn platform_from_igdb(src: IgdbPlatform) -> Option<Platform> {
         id: PlatformId(src.id),
         name: src.name?.into(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn timestamp(secs: i64) -> DateTime<Utc> {
+        DateTime::from_timestamp(secs, 0).unwrap()
+    }
+
+    #[test]
+    fn full_sync_filter_has_no_since_condition() {
+        let filter = games_filter(None, timestamp(2000));
+        assert_eq!(
+            &*filter.render(),
+            "first_release_date < 2000 & game_type = (0,4,8,9) & version_parent = null"
+        );
+    }
+
+    #[test]
+    fn incremental_filter_matches_updates_or_releases() {
+        let filter = games_filter(Some(timestamp(1000)), timestamp(2000));
+        assert_eq!(
+            &*filter.render(),
+            concat!(
+                "first_release_date < 2000 & game_type = (0,4,8,9) & version_parent = null",
+                " & (updated_at > 1000 | first_release_date >= 1000)"
+            )
+        );
+    }
+
+    #[test]
+    fn games_sync_succeeds_without_failures() {
+        assert!(check_games_sync(0, 0).is_ok());
+    }
+
+    #[test]
+    fn games_sync_fails_on_any_failure() {
+        assert!(check_games_sync(1, 0).is_err());
+        assert!(check_games_sync(0, 1).is_err());
+    }
+
+    #[tokio::test]
+    async fn successful_workers_are_not_counted() {
+        let mut workers = JoinSet::<Result<(), ()>>::new();
+        workers.spawn(async { Ok(()) });
+        assert_eq!(count_failed_workers(workers).await, 0);
+    }
+
+    #[tokio::test]
+    async fn failed_and_panicked_workers_are_counted() {
+        let mut workers = JoinSet::<Result<(), ()>>::new();
+        workers.spawn(async { Ok(()) });
+        workers.spawn(async { Err(()) });
+        workers.spawn(async { panic!("worker panic") });
+        assert_eq!(count_failed_workers(workers).await, 2);
+    }
 }
