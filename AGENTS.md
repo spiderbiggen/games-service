@@ -1,0 +1,80 @@
+# AGENTS.md
+
+Guidance for AI coding agents working in this repo. See `README.md` for the overview. `README.md` and `.github/copilot-instructions.md` are partly out of date; when they disagree with the code, follow the code.
+
+## Commands
+
+```sh
+cargo fmt --all
+cargo test --locked --workspace --all-targets --no-fail-fast
+cargo test --locked --workspace --doc --no-fail-fast          # --all-targets skips doctests
+cargo clippy --locked --all-targets --workspace -- -D warnings   # CI fails on any warning
+
+cargo build --locked --workspace
+cargo run                                        # needs PostgreSQL and IGDB credentials
+cargo test -p igdb query_builder_new_is_empty    # single test by name
+cargo test -p igdb --test games -- --ignored     # one live IGDB integration test file
+cargo test --workspace -- --ignored              # ignored tests only (calls the live IGDB API)
+cargo run --example get_all_games_core           # live API dump to a gitignored *.jsonl file
+```
+
+CI (`.github/workflows/ci.yml`) runs fmt check, clippy and tests (on x86_64 and arm64) using the Rust toolchain pinned in `rust-toolchain.toml` (rustup installs it automatically). It has no database, so builds rely on the committed sqlx cache. Run all of these checks before finishing a code change, and focused tests while iterating.
+
+Configuration comes from environment variables or `.env` (see `src/config.rs`): `DATABASE_URL`, `IGDB_CLIENT_ID` and `IGDB_CLIENT_SECRET` are required; `SYNC_INTERVAL_HOURS` (default 24) and `IGDB_WEBHOOK_SECRET` are optional. Set `RUST_LOG` to see log output.
+
+## Layout
+
+The root package is the binary, an Axum REST API on `[::]:8000` that also syncs game data from IGDB into PostgreSQL. Data moves from `igdb` through conversion into `domain` types, which `data` stores and the routes return as JSON.
+
+- `igdb-core`: the `AsStr` and `QueryFields` traits.
+- `igdb-field-derive`: `#[derive(FieldNames)]` generates a `{Struct}Fields` enum.
+- `igdb-types`: IGDB response structs, re-exported as `igdb::models`.
+- `igdb`: API client with Twitch OAuth token refresh, a `governor` limit of 4 requests per second (shared between clones), and a typed Apicalypse `QueryBuilder`. `.filter()` takes a `Filter<Q>` built with `Condition` (`igdb/src/filter.rs`); raw strings go through `.filter_raw()`.
+- `domain`: the service's own models.
+- `data`: PostgreSQL repository that takes and returns `domain` types.
+
+Game and game type conversions live in `src/convert.rs`; genre and platform conversions are in `src/sync.rs`. A game missing `name`, `slug`, `game_type`, `first_release_date`, `created_at` or `updated_at` is skipped. `cover_image_id` is always `None`: `sync.rs` requests `cover` without expanding `cover.image_id`, and `convert.rs` does not read it.
+
+A new IGDB entity needs a struct in `igdb-types` with `FieldNames`, a `QueryFields` impl and a `Debug` impl, plus an endpoint method on `Igdb`.
+
+### Sync
+
+`sync::run_sync` runs in a background task at startup and then every interval. Genres, platforms and game types are fetched in full each time. Games are fetched in full on the first run, and afterwards only those updated or released since `sync_state.last_games_sync_at`. Four workers page through games at interleaved offsets and send pages to a single consumer that upserts them.
+
+Only game types 0, 4, 8 and 9 (main game, standalone expansion, remake, remaster) with no `version_parent` and a release date in the past are fetched.
+
+The release check in `games_filter` is needed because unreleased games are excluded, and reaching a release date may not change `updated_at`. `last_games_sync_at` only advances if every game request and upsert succeeds, so a game that always fails to save keeps it from advancing. Failed genre, platform and game type upserts are only logged, since those are re-fetched on every run.
+
+Polling cannot detect deletions. They only arrive through `POST /webhooks/igdb/games?method=delete`. The webhook checks `X-Secret` only when `IGDB_WEBHOOK_SECRET` is set; without it the endpoint accepts unauthenticated requests, including deletes. It responds before the update or delete has run.
+
+## Conventions
+
+- Library crates return typed `thiserror` errors; `anyhow` is only used in the binary.
+- Avoid `unwrap` and `expect` outside `main`. Propagate errors instead.
+- Prefer iterators over manual loops, unless the iterator chain becomes hard to read.
+- Write good doc comments (`///`) on public items. Keep inline code comments minimal and only for non-obvious "why".
+- Use `tracing` (`#[instrument]`, `info!`, etc.) for logging, not `println!`.
+- Every crate has `[lints] workspace = true`. `unsafe` is forbidden. `clippy::pedantic` is set to `warn`, but CI's `-D warnings` makes those warnings fail the build. Don't weaken lints, skip tests or suppress failures to make a change pass.
+- Add or update tests for behavior changes, including invalid-input and edge cases.
+- Declare shared dependencies in `[workspace.dependencies]` and reference them with `.workspace = true`.
+- In `igdb-types`, optional fields use `skip_serializing_if`, vectors also use `default`, Unix timestamps use `ts_seconds_option` (with `default`), stored strings are generally `Box<str>`, and the large structs implement `Debug` by hand to leave out empty fields. IDs are newtypes in many places.
+- Tests in `igdb/tests/` are `#[ignore]`d because they need API keys. They get their client from `common::setup()`, which loads `.env` and shares one rate limiter per test binary.
+- Update `README.md` when setup, configuration or API behavior changes, and keep this file current when structure, workflows or conventions change.
+- Avoid unrelated formatting or refactoring in the same change.
+- The release workflow reads the same toolchain file. Toolchain bumps belong in their own PR, which is where new clippy lints get fixed. Don't switch CI back to floating `stable`.
+- `CLAUDE.md` only contains `@AGENTS.md` so Claude Code loads this file. Keep the guidance here, not there.
+
+## Database
+
+- The `data` crate uses compile-time checked sqlx macros (`query!`, `query_as!`, `query_file_as!`). If `DATABASE_URL` is set, including through `.env`, they check against that live database unless `SQLX_OFFLINE=true`. Set it to build without a database.
+- Migrations are in `data/migrations/` and run on startup. Never edit an existing migration; add a new one.
+- After changing a query or migration, refresh the offline cache with `cargo sqlx prepare` against a migrated database (`DATABASE_URL` set), using a sqlx-cli version that matches the `sqlx` dependency, and commit the changes. The cache is committed twice, in `.sqlx/` and `data/.sqlx/`, and the two must stay identical. sqlx checks `data/.sqlx/` before the workspace one, so updating only the root copy leaves offline builds using stale data.
+- `list_games` uses one static SQL file per sort variant in `data/queries/`. Optional filters are written as `($n ... OR $n IS NULL)`. A new filter must be added to every file, and a new sort needs a new file and a match arm. `total_rating` only has a descending file, so `order` is ignored for that sort. The route's defaults are `first_release_date` and `desc`.
+- Adding a game column touches a new migration, `domain::Game`, `GameRow` and its `TryFrom`, `upsert_game`, `get_game`, the list query files, `src/convert.rs`, the IGDB field list in `src/sync.rs` (written out twice, in `sync_games` and `sync_single_game`) and the query cache.
+- `.env` is for local use. Never print, hard-code or commit its values.
+
+## Git
+
+- Commit messages follow Conventional Commits (`feat:`, `fix:`, `chore(deps):`).
+- Dependency bumps come from Renovate. Don't hand-edit `Cargo.lock` beyond what cargo produces.
+- Pushing a `vX.Y.Z` tag triggers `.github/workflows/docker-image.yml`, which builds the Docker image and creates the GitHub release. Don't tag or create releases unless asked.
