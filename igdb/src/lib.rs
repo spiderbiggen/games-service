@@ -179,10 +179,10 @@ pub struct SearchQuery {
 pub struct Limit(NonZeroU16);
 
 impl Limit {
-    const _MIN: u16 = NonZeroU16::MIN.get();
-    const _MAX: u16 = 500;
-    pub const MAX: Self = Limit::new(Self::_MAX).unwrap();
-    pub const MIN: Self = Limit::new(Self::_MIN).unwrap();
+    const MIN_VALUE: u16 = NonZeroU16::MIN.get();
+    const MAX_VALUE: u16 = 500;
+    pub const MAX: Self = Limit::new(Self::MAX_VALUE).unwrap();
+    pub const MIN: Self = Limit::new(Self::MIN_VALUE).unwrap();
 
     /// Creates a new instance of the struct if the provided `limit` is greater than zero and less than or equal to 500.
     ///
@@ -205,7 +205,7 @@ impl Limit {
     #[must_use]
     pub const fn new(limit: u16) -> Option<Self> {
         match NonZeroU16::new(limit) {
-            Some(limit) if limit.get() <= Self::_MAX => Some(Self(limit)),
+            Some(limit) if limit.get() <= Self::MAX_VALUE => Some(Self(limit)),
             _ => None,
         }
     }

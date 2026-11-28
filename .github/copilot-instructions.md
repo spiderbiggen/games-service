@@ -26,7 +26,7 @@ cargo test --workspace -- --ignored
 
 Integration tests in `igdb/tests/` are marked `#[ignore = "requires api key"]`. Load credentials via a `.env` file — the test harness calls `dotenv::dotenv()` automatically.
 
-CI also requires `protoc` to be installed (`arduino/setup-protoc`).
+CI uses the Rust toolchain pinned in `rust-toolchain.toml`.
 
 ## Architecture
 
