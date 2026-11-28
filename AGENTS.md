@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Guidance for AI coding agents working in this repo. See `README.md` for the overview. `README.md` and `.github/copilot-instructions.md` are partly out of date; when they disagree with the code, follow the code.
+Guidance for AI coding agents working in this repo. See `README.md` for the overview. `README.md` is partly out of date; when it disagrees with the code, follow the code.
 
 ## Commands
 
@@ -57,7 +57,7 @@ Polling cannot detect deletions. They only arrive through `POST /webhooks/igdb/g
 - Every crate has `[lints] workspace = true`. `unsafe` is forbidden. `clippy::pedantic` is set to `warn`, but CI's `-D warnings` makes those warnings fail the build. Don't weaken lints, skip tests or suppress failures to make a change pass.
 - Add or update tests for behavior changes, including invalid-input and edge cases.
 - Declare shared dependencies in `[workspace.dependencies]` and reference them with `.workspace = true`.
-- In `igdb-types`, optional fields use `skip_serializing_if`, vectors also use `default`, Unix timestamps use `ts_seconds_option` (with `default`), stored strings are generally `Box<str>`, and the large structs implement `Debug` by hand to leave out empty fields. IDs are newtypes in many places.
+- In `igdb-types`, optional fields use `skip_serializing_if`, vectors also use `default`, Unix timestamps use `ts_seconds_option` (with `default`), stored strings are generally `Box<str>`, and the large structs implement `Debug` by hand to leave out empty fields. IDs are newtypes in many places, with a hand-written `Debug` that prints only the inner value.
 - Tests in `igdb/tests/` are `#[ignore]`d because they need API keys. They get their client from `common::setup()`, which loads `.env` and shares one rate limiter per test binary.
 - Update `README.md` when setup, configuration or API behavior changes, and keep this file current when structure, workflows or conventions change.
 - Avoid unrelated formatting or refactoring in the same change.
