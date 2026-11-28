@@ -21,7 +21,6 @@ Games with a `version_parent` (editions/versions of other games) are excluded.
 
 - Rust (stable)
 - PostgreSQL
-- `protoc` (Protocol Buffers compiler) — required to build the IGDB client
 - An [IGDB / Twitch developer account](https://api-docs.igdb.com/#account-creation) for `CLIENT_ID` and `CLIENT_SECRET`
 
 ## Configuration

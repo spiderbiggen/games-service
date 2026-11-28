@@ -16,13 +16,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
 
-      - name: Install Protoc
-        uses: arduino/setup-protoc@v3
-
       - name: Set up Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+        # Reads the version and components from rust-toolchain.toml
+        run: rustup toolchain install --profile minimal
 
       - uses: Swatinem/rust-cache@v2.9.3
         with:
