@@ -326,9 +326,14 @@ fn escape_like(value: &str) -> String {
 }
 
 /// Lists the games matching the filters. Games with the erotic theme are never listed.
+///
+/// The statement isn't cached, so `PostgreSQL` plans it for the actual values. A
+/// cached statement may get a generic plan, which uses the name search index even
+/// for names too short to benefit and is then many times slower.
 pub async fn list_games(pool: &PgPool, query: ListGamesQuery) -> Result<Vec<Game>> {
     let rows: Vec<GameRow> = list_games_query(&query)
         .build_query_as()
+        .persistent(false)
         .fetch_all(pool)
         .await?;
 
