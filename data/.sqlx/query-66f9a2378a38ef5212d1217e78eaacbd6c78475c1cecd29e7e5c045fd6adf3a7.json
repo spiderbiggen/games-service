@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO games\n             (id, kind, slug, name, summary, cover_image_id, genre_ids, platform_ids,\n              first_release_date, total_rating, total_rating_count,\n              created_at, updated_at, game_mode_ids, theme_ids)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)\n         ON CONFLICT (id) DO UPDATE SET\n             kind               = EXCLUDED.kind,\n             slug               = EXCLUDED.slug,\n             name               = EXCLUDED.name,\n             summary            = EXCLUDED.summary,\n             cover_image_id     = EXCLUDED.cover_image_id,\n             genre_ids          = EXCLUDED.genre_ids,\n             platform_ids       = EXCLUDED.platform_ids,\n             first_release_date = EXCLUDED.first_release_date,\n             total_rating       = EXCLUDED.total_rating,\n             total_rating_count = EXCLUDED.total_rating_count,\n             created_at         = EXCLUDED.created_at,\n             updated_at         = EXCLUDED.updated_at,\n             game_mode_ids      = EXCLUDED.game_mode_ids,\n             theme_ids          = EXCLUDED.theme_ids",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Int4",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int4Array",
+        "Int4Array",
+        "Timestamptz",
+        "Float8",
+        "Int4",
+        "Timestamptz",
+        "Timestamptz",
+        "Int4Array",
+        "Int4Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "66f9a2378a38ef5212d1217e78eaacbd6c78475c1cecd29e7e5c045fd6adf3a7"
+}

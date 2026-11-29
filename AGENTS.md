@@ -40,11 +40,15 @@ A new IGDB entity needs a struct in `igdb-types` with `FieldNames`, a `QueryFiel
 
 ### Sync
 
-`sync::run_sync` runs in a background task at startup and then every interval. Genres, platforms and game types are fetched in full each time. Games are fetched in full on the first run, and afterwards only those updated or released since `sync_state.last_games_sync_at`. Four workers page through games at interleaved offsets and send pages to a single consumer that upserts them.
+`sync::run_sync` runs in a background task at startup and then every interval. Popularity is synced first (see below). Genres, platforms and game types are fetched in full each time. Games are fetched in full on the first run, and afterwards only those updated or released since `sync_state.last_games_sync_at`. Four workers page through games at interleaved offsets and send pages to a single consumer that upserts them.
 
 Only game types 0, 4, 8 and 9 (main game, standalone expansion, remake, remaster) with no `version_parent` and a release date in the past are fetched.
 
 The release check in `games_filter` is needed because unreleased games are excluded, and reaching a release date may not change `updated_at`. `last_games_sync_at` only advances if every game request and upsert succeeds, so a game that always fails to save keeps it from advancing. Failed genre, platform and game type upserts are only logged, since those are re-fetched on every run.
+
+Popularity is IGDB popularity type 3 ("Playing") and changes without `updated_at` changing, so every run fetches all of it, paging by primitive id, and replaces `game_popularity` in one transaction. Nothing is replaced if a request fails or the result is empty or under half the stored count. Its errors are only logged and never affect `last_games_sync_at`. `game_popularity` has no foreign key to `games`, because IGDB has values for games that are not stored; join before `LIMIT`. Values of different popularity types are shares of different totals, so don't add them together.
+
+A migration that adds synced game columns should set `sync_state.last_games_sync_at` to `NULL`, which makes the next run a full resync that is retried until it succeeds. Stored games that are no longer eligible are not refetched.
 
 Polling cannot detect deletions. They only arrive through `POST /webhooks/igdb/games?method=delete`. The webhook rejects every request unless `X-Secret` matches `IGDB_WEBHOOK_SECRET`, and a missing or blank secret disables it. It responds before the update or delete has run. Create and update events use the same eligibility filter as the sync (`eligible_games_filter`); a stored game that stops matching is left unchanged. Request tracing logs headers, so add any new secret-carrying header to `sensitive_headers_layers` in `src/main.rs`.
 
@@ -72,7 +76,7 @@ Polling cannot detect deletions. They only arrive through `POST /webhooks/igdb/g
 - Migrations are in `data/migrations/` and run on startup. Never edit an existing migration; add a new one.
 - After changing a query or migration, refresh the offline cache by running `cargo sqlx prepare` in `data/` against a migrated database (`DATABASE_URL` set), using a sqlx-cli version that matches the `sqlx` dependency, and commit the changes. The only cache is `data/.sqlx/`, in the one crate with compile-time checked queries. Don't add a root `.sqlx/` (`cargo sqlx prepare --workspace` writes one).
 - `list_games` builds its query at runtime with `QueryBuilder` (`list_games_query` in `data/src/lib.rs`), so sqlx does not check it. Push only fixed text as SQL and bind every value. A filter is only added when it is used. A new filter or sort needs database tests in `data/tests/database.rs`, including in the test that runs every sort with every filter. `total_rating` only sorts descending, so `order` is ignored for that sort. The route's defaults are `first_release_date` and `desc`.
-- Adding a game column touches a new migration, `domain::Game`, `GameRow` and its `TryFrom`, `upsert_game`, `get_game`, the column list in `list_games_query`, `src/convert.rs`, the IGDB field list in `src/sync.rs` (written out twice, in `sync_games` and `sync_single_game`) the fixture in `data/tests/database.rs` and the query cache.
+- Adding a game column touches a new migration, `domain::Game`, `GameRow` and its `TryFrom`, `upsert_game`, `get_game`, the column list in `list_games_query`, `src/convert.rs`, `GAME_FIELDS` in `src/sync.rs`, the fixture in `data/tests/database.rs` and the query cache. `domain::Game` is the API response, so mark internal columns `#[serde(skip_serializing)]`; a test in `src/convert.rs` pins the serialized keys.
 - `.env` is for local use. Never print, hard-code or commit its values.
 
 ## Git

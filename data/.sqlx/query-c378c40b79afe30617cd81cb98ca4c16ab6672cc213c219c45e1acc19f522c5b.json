@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, kind, slug, name, summary, cover_image_id, genre_ids, platform_ids,\n                first_release_date, total_rating, total_rating_count,\n                created_at, updated_at\n         FROM games\n         WHERE id = $1",
+  "query": "SELECT id, kind, slug, name, summary, cover_image_id, genre_ids, platform_ids,\n                game_mode_ids, theme_ids, first_release_date, total_rating, total_rating_count,\n                created_at, updated_at\n         FROM games\n         WHERE id = $1",
   "describe": {
     "columns": [
       {
@@ -93,6 +93,28 @@
       },
       {
         "ordinal": 8,
+        "name": "game_mode_ids",
+        "type_info": "Int4Array",
+        "origin": {
+          "Table": {
+            "table": "games",
+            "name": "game_mode_ids"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "theme_ids",
+        "type_info": "Int4Array",
+        "origin": {
+          "Table": {
+            "table": "games",
+            "name": "theme_ids"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
         "name": "first_release_date",
         "type_info": "Timestamptz",
         "origin": {
@@ -103,7 +125,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 11,
         "name": "total_rating",
         "type_info": "Float8",
         "origin": {
@@ -114,7 +136,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 12,
         "name": "total_rating_count",
         "type_info": "Int4",
         "origin": {
@@ -125,7 +147,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 13,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -136,7 +158,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 14,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -162,11 +184,13 @@
       false,
       false,
       false,
+      false,
+      false,
       true,
       true,
       false,
       false
     ]
   },
-  "hash": "19a00701ad6cf830eb9e64b4864d8874c3a7ecdf04b8f6a67f6c9e48fa9eddb8"
+  "hash": "c378c40b79afe30617cd81cb98ca4c16ab6672cc213c219c45e1acc19f522c5b"
 }

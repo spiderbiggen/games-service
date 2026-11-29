@@ -1,7 +1,7 @@
 #![allow(clippy::cast_possible_wrap, clippy::cast_sign_loss)]
 
 use chrono::{DateTime, Utc};
-use domain::{Game, GameId, GameType, GameTypeId, Genre, Platform};
+use domain::{Game, GameId, GamePopularity, GameType, GameTypeId, Genre, Platform};
 pub use sqlx::PgPool;
 pub use sqlx::postgres::PgPoolOptions;
 use sqlx::postgres::PgQueryResult;
@@ -44,6 +44,8 @@ struct GameRow {
     cover_image_id: Option<String>,
     genre_ids: Vec<i32>,
     platform_ids: Vec<i32>,
+    game_mode_ids: Vec<i32>,
+    theme_ids: Vec<i32>,
     first_release_date: DateTime<Utc>,
     total_rating: Option<f64>,
     total_rating_count: Option<i32>,
@@ -74,6 +76,8 @@ impl TryFrom<GameRow> for Game {
             cover_image_id: row.cover_image_id,
             genre_ids: row.genre_ids.iter().map(|&n| n as u32).collect(),
             platform_ids: row.platform_ids.iter().map(|&n| n as u32).collect(),
+            game_mode_ids: row.game_mode_ids.iter().map(|&n| n as u32).collect(),
+            theme_ids: row.theme_ids.iter().map(|&n| n as u32).collect(),
             first_release_date: row.first_release_date,
             total_rating: row.total_rating,
             total_rating_count: row.total_rating_count.map(|n| n as u32),
@@ -139,13 +143,15 @@ pub async fn upsert_platform(pool: &PgPool, platform: &Platform) -> Result<PgQue
 pub async fn upsert_game(pool: &PgPool, game: &Game) -> Result<PgQueryResult> {
     let genre_ids: Vec<i32> = game.genre_ids.iter().map(|&n| n as i32).collect();
     let platform_ids: Vec<i32> = game.platform_ids.iter().map(|&n| n as i32).collect();
+    let game_mode_ids: Vec<i32> = game.game_mode_ids.iter().map(|&n| n as i32).collect();
+    let theme_ids: Vec<i32> = game.theme_ids.iter().map(|&n| n as i32).collect();
 
     sqlx::query!(
         "INSERT INTO games
              (id, kind, slug, name, summary, cover_image_id, genre_ids, platform_ids,
               first_release_date, total_rating, total_rating_count,
-              created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+              created_at, updated_at, game_mode_ids, theme_ids)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
          ON CONFLICT (id) DO UPDATE SET
              kind               = EXCLUDED.kind,
              slug               = EXCLUDED.slug,
@@ -158,7 +164,9 @@ pub async fn upsert_game(pool: &PgPool, game: &Game) -> Result<PgQueryResult> {
              total_rating       = EXCLUDED.total_rating,
              total_rating_count = EXCLUDED.total_rating_count,
              created_at         = EXCLUDED.created_at,
-             updated_at         = EXCLUDED.updated_at",
+             updated_at         = EXCLUDED.updated_at,
+             game_mode_ids      = EXCLUDED.game_mode_ids,
+             theme_ids          = EXCLUDED.theme_ids",
         game.id.0.get() as i32,
         game.kind.0 as i32,
         game.slug,
@@ -171,11 +179,51 @@ pub async fn upsert_game(pool: &PgPool, game: &Game) -> Result<PgQueryResult> {
         game.total_rating,
         game.total_rating_count.map(|n| n as i32),
         game.created_at,
-        game.updated_at
+        game.updated_at,
+        &game_mode_ids,
+        &theme_ids
     )
     .execute(pool)
     .await
     .map_err(Into::into)
+}
+
+// ---------------------------------------------------------------------------
+// game_popularity
+// ---------------------------------------------------------------------------
+
+/// Returns how many games have a popularity value, including games that are not stored.
+pub async fn count_popularity(pool: &PgPool) -> Result<u64> {
+    let count = sqlx::query_scalar!(r#"SELECT COUNT(*) AS "count!" FROM game_popularity"#)
+        .fetch_one(pool)
+        .await?;
+    Ok(count as u64)
+}
+
+/// Replaces all popularity values in one transaction, so readers see either the
+/// old or the new set, and a failure keeps the old one.
+///
+/// Each game may only occur once.
+pub async fn replace_popularity(pool: &PgPool, popularity: &[GamePopularity]) -> Result<()> {
+    let (game_ids, values): (Vec<i32>, Vec<f64>) = popularity
+        .iter()
+        .map(|p| (p.game_id.0.get() as i32, p.popularity))
+        .unzip();
+
+    let mut transaction = pool.begin().await?;
+    sqlx::query!("DELETE FROM game_popularity")
+        .execute(&mut *transaction)
+        .await?;
+    sqlx::query!(
+        "INSERT INTO game_popularity (game_id, popularity)
+         SELECT * FROM UNNEST($1::INTEGER[], $2::DOUBLE PRECISION[])",
+        &game_ids,
+        &values
+    )
+    .execute(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -213,7 +261,7 @@ pub async fn get_game(pool: &PgPool, id: u32) -> Result<Option<Game>> {
     let row = sqlx::query_as!(
         GameRow,
         "SELECT id, kind, slug, name, summary, cover_image_id, genre_ids, platform_ids,
-                first_release_date, total_rating, total_rating_count,
+                game_mode_ids, theme_ids, first_release_date, total_rating, total_rating_count,
                 created_at, updated_at
          FROM games
          WHERE id = $1",
@@ -273,7 +321,7 @@ pub async fn list_games(pool: &PgPool, query: ListGamesQuery) -> Result<Vec<Game
 fn list_games_query(query: &ListGamesQuery) -> QueryBuilder<Postgres> {
     let mut sql = QueryBuilder::new(
         "SELECT g.id, g.kind, g.slug, g.name, g.summary, g.cover_image_id, g.genre_ids, \
-         g.platform_ids, g.first_release_date, g.total_rating, \
+         g.platform_ids, g.game_mode_ids, g.theme_ids, g.first_release_date, g.total_rating, \
          g.total_rating_count, g.created_at, g.updated_at \
          FROM games g",
     );
