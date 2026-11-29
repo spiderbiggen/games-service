@@ -525,6 +525,60 @@ impl Debug for Platform {
     }
 }
 
+/// A single popularity value of a game (an IGDB `PopScore` primitive).
+#[derive(Serialize, Deserialize, FieldNames)]
+pub struct PopularityPrimitive {
+    pub id: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub game_id: Option<GameId>,
+    /// ID of the popularity type, which says what `value` measures
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub popularity_type: Option<u32>,
+    /// Only comparable between values of the same popularity type
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value: Option<f64>,
+    #[serde(
+        default,
+        deserialize_with = "ts_seconds_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub calculated_at: Option<DateTime<Utc>>,
+}
+
+impl QueryFields for PopularityPrimitive {
+    type Field = PopularityPrimitiveFields;
+
+    fn core_fields() -> &'static [PopularityPrimitiveFields] {
+        static FIELDS: &[PopularityPrimitiveFields] = &[
+            PopularityPrimitiveFields::GameId,
+            PopularityPrimitiveFields::PopularityType,
+            PopularityPrimitiveFields::Value,
+            PopularityPrimitiveFields::CalculatedAt,
+        ];
+        FIELDS
+    }
+}
+
+impl Debug for PopularityPrimitive {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut dbg = f.debug_struct("PopularityPrimitive");
+        dbg.field("id", &self.id);
+        if let Some(game_id) = &self.game_id {
+            dbg.field("game_id", game_id);
+        }
+        if let Some(popularity_type) = &self.popularity_type {
+            dbg.field("popularity_type", popularity_type);
+        }
+        if let Some(value) = &self.value {
+            dbg.field("value", value);
+        }
+        if let Some(calculated_at) = &self.calculated_at {
+            dbg.field("calculated_at", calculated_at);
+        }
+        dbg.finish()
+    }
+}
+
 #[derive(Serialize, Deserialize, FieldNames)]
 pub struct GameType {
     pub id: GameTypeId,
