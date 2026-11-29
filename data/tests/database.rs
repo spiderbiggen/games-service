@@ -218,6 +218,7 @@ async fn every_sort_runs_with_no_filters_and_with_all_of_them(pool: PgPool) {
         &[Game {
             genre_ids: vec![4],
             platform_ids: vec![6],
+            game_mode_ids: vec![2],
             ..game(1, "Portal")
         }],
     )
@@ -225,13 +226,18 @@ async fn every_sort_runs_with_no_filters_and_with_all_of_them(pool: PgPool) {
     let all_filters = ListGamesQuery {
         kind: Some(0),
         name: Some("port".to_owned()),
+        multiplayer: Some(true),
         genre_id: Some(4),
         platform_id: Some(6),
         ..first_page()
     };
 
     for filters in [first_page(), all_filters] {
-        for sort_by in [SortField::FirstReleaseDate, SortField::TotalRating] {
+        for sort_by in [
+            SortField::FirstReleaseDate,
+            SortField::TotalRating,
+            SortField::Popularity,
+        ] {
             for sort_order in [SortOrder::Desc, SortOrder::Asc] {
                 let query = ListGamesQuery {
                     sort_by,
@@ -285,4 +291,164 @@ async fn failed_popularity_replacement_keeps_the_old_values(pool: PgPool) {
 
     assert!(result.is_err());
     assert_eq!(stored_popularity(&pool).await, [(1, 0.5)]);
+}
+
+async fn set_popularity(pool: &PgPool, values: &[(u32, f64)]) {
+    let values: Vec<GamePopularity> = values
+        .iter()
+        .map(|&(id, value)| popularity(id, value))
+        .collect();
+    data::replace_popularity(pool, &values).await.unwrap();
+}
+
+fn by_popularity(name: Option<&str>) -> ListGamesQuery {
+    ListGamesQuery {
+        name: name.map(str::to_owned),
+        sort_by: SortField::Popularity,
+        ..first_page()
+    }
+}
+
+#[sqlx::test]
+#[ignore = "needs PostgreSQL"]
+async fn multiplayer_filter_splits_games_by_mode(pool: PgPool) {
+    // 1 is single player and 4 is split screen, which don't count by themselves.
+    let modes: [&[u32]; 8] = [&[], &[1], &[2], &[3], &[4], &[5], &[6], &[1, 2]];
+    let games: Vec<Game> = (1..)
+        .zip(modes)
+        .map(|(id, modes)| Game {
+            game_mode_ids: modes.to_vec(),
+            ..game(id, "Game")
+        })
+        .collect();
+    insert(&pool, &games).await;
+    let filtered = |multiplayer| ListGamesQuery {
+        multiplayer,
+        sort_order: SortOrder::Asc,
+        ..first_page()
+    };
+
+    assert_eq!(list_ids(&pool, filtered(Some(true))).await, [3, 4, 6, 7, 8]);
+    assert_eq!(list_ids(&pool, filtered(Some(false))).await, [1, 2, 5]);
+    assert_eq!(list_ids(&pool, filtered(None)).await.len(), 8);
+}
+
+#[sqlx::test]
+#[ignore = "needs PostgreSQL"]
+async fn erotic_games_are_hidden_from_lists_only(pool: PgPool) {
+    let erotic = Game {
+        theme_ids: vec![1, 42],
+        ..game(1, "Hidden")
+    };
+    insert(&pool, &[erotic, game(2, "Shown")]).await;
+
+    assert_eq!(list_ids(&pool, first_page()).await, [2]);
+    let hidden = list_ids(&pool, by_popularity(Some("Hidden"))).await;
+    assert_eq!(hidden, [] as [u32; 0]);
+    assert!(data::get_game(&pool, 1).await.unwrap().is_some());
+}
+
+#[sqlx::test]
+#[ignore = "needs PostgreSQL"]
+async fn name_is_matched_literally(pool: PgPool) {
+    insert(
+        &pool,
+        &[
+            game(1, "100% Orange"),
+            game(2, "1000 Orange"),
+            game(3, "snake_case"),
+            game(4, "snake case"),
+            game(5, r"back\slash"),
+            game(6, "it's"),
+        ],
+    )
+    .await;
+
+    for (name, expected) in [
+        ("100%", 1),
+        ("%", 1),
+        ("e_c", 3),
+        ("_", 3),
+        (r"k\s", 5),
+        (r"\", 5),
+        ("'", 6),
+    ] {
+        for sort_by in [SortField::FirstReleaseDate, SortField::Popularity] {
+            let query = ListGamesQuery {
+                sort_by,
+                ..by_popularity(Some(name))
+            };
+            assert_eq!(
+                list_ids(&pool, query).await,
+                [expected],
+                "{name} {sort_by:?}"
+            );
+        }
+    }
+    assert_eq!(list_ids(&pool, by_popularity(Some(""))).await.len(), 6);
+}
+
+#[sqlx::test]
+#[ignore = "needs PostgreSQL"]
+async fn popularity_sort_orders_by_value_then_rating_count_then_id(pool: PgPool) {
+    let counted = |id, count| Game {
+        total_rating_count: Some(count),
+        ..game(id, "Game")
+    };
+    insert(
+        &pool,
+        &[
+            game(1, "Game"),
+            counted(2, 5),
+            game(3, "Game"),
+            counted(4, 9),
+            game(5, "Game"),
+            game(6, "Game"),
+        ],
+    )
+    .await;
+    // 7 isn't stored, as IGDB also has values for games that aren't.
+    set_popularity(&pool, &[(5, 0.25), (6, 0.5), (7, 0.75)]).await;
+
+    for sort_order in [SortOrder::Desc, SortOrder::Asc] {
+        let query = ListGamesQuery {
+            sort_order,
+            ..by_popularity(None)
+        };
+        assert_eq!(list_ids(&pool, query).await, [6, 5, 4, 2, 1, 3]);
+    }
+
+    let mut paged = Vec::new();
+    for offset in [0, 2, 4] {
+        let page = ListGamesQuery {
+            limit: 2,
+            offset,
+            ..by_popularity(None)
+        };
+        paged.extend(list_ids(&pool, page).await);
+    }
+    assert_eq!(paged, [6, 5, 4, 2, 1, 3]);
+}
+
+#[sqlx::test]
+#[ignore = "needs PostgreSQL"]
+async fn popularity_sort_ranks_name_matches(pool: PgPool) {
+    insert(
+        &pool,
+        &[
+            game(1, "Terraria Mine"),
+            game(2, "Minesweeper"),
+            game(3, "MINE"),
+            game(4, "Minecraft"),
+            game(5, "Coal Mine"),
+        ],
+    )
+    .await;
+    set_popularity(&pool, &[(4, 0.5), (5, 0.25)]).await;
+
+    // Exact, then popular by value, then other prefix matches, then the rest.
+    assert_eq!(
+        list_ids(&pool, by_popularity(Some("mine"))).await,
+        [3, 4, 5, 2, 1]
+    );
 }
