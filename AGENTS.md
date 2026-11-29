@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Guidance for AI coding agents working in this repo. See `README.md` for the overview. `README.md` is partly out of date; when it disagrees with the code, follow the code.
+Guidance for AI coding agents working in this repo. See `README.md` for the overview, API and configuration.
 
 ## Commands
 
@@ -18,7 +18,7 @@ cargo test --workspace -- --ignored              # ignored tests only (calls the
 cargo run --example get_all_games_core           # live API dump to a gitignored *.jsonl file
 ```
 
-CI (`.github/workflows/ci.yml`) runs fmt check, clippy and tests (on x86_64 and arm64) using the Rust toolchain pinned in `rust-toolchain.toml` (rustup installs it automatically). It has no database, so builds rely on the committed sqlx cache. Run all of these checks before finishing a code change, and focused tests while iterating.
+CI (`.github/workflows/ci.yml`) runs fmt check, clippy and tests (on x86_64 and arm64) using the Rust toolchain pinned in `rust-toolchain.toml` (rustup installs it automatically). It has no database, so builds rely on the committed sqlx cache. Run all of these checks before finishing a code change, and focused tests while iterating. The job names `fmt`, `clippy`, `ubuntu-latest / test` and `ubuntu-24.04-arm / test` are required status checks on `master`, so renaming a job also means updating the branch protection rules.
 
 Configuration comes from environment variables or `.env` (see `src/config.rs`): `DATABASE_URL`, `IGDB_CLIENT_ID` and `IGDB_CLIENT_SECRET` are required; `SYNC_INTERVAL_HOURS` (default 24) and `IGDB_WEBHOOK_SECRET` are optional. Set `RUST_LOG` to see log output.
 
