@@ -6,7 +6,13 @@
       {
         "ordinal": 0,
         "name": "last_games_sync_at",
-        "type_info": "Timestamptz"
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "sync_state",
+            "name": "last_games_sync_at"
+          }
+        }
       }
     ],
     "parameters": {
