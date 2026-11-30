@@ -14,11 +14,12 @@ cargo build --locked --workspace
 cargo run                                        # needs PostgreSQL and IGDB credentials
 cargo test -p igdb query_builder_new_is_empty    # single test by name
 cargo test -p igdb --test games -- --ignored     # one live IGDB integration test file
-cargo test --workspace -- --ignored              # ignored tests only (calls the live IGDB API)
+cargo test --workspace --test database -- --ignored   # database tests only, needs PostgreSQL
+cargo test --workspace -- --ignored              # all ignored tests (database and live IGDB API)
 cargo run --example get_all_games_core           # live API dump to a gitignored *.jsonl file
 ```
 
-CI (`.github/workflows/ci.yml`) runs fmt check, clippy and tests (on x86_64 and arm64) using the Rust toolchain pinned in `rust-toolchain.toml` (rustup installs it automatically). It has no database, so builds rely on the committed sqlx cache. Run all of these checks before finishing a code change, and focused tests while iterating. The job names `fmt`, `clippy`, `ubuntu-latest / test` and `ubuntu-24.04-arm / test` are required status checks on `master`, so renaming a job also means updating the branch protection rules.
+CI (`.github/workflows/ci.yml`) runs fmt check, clippy and tests (on x86_64 and arm64) using the Rust toolchain pinned in `rust-toolchain.toml` (rustup installs it automatically). Builds rely on the committed sqlx cache. The `test` jobs run a PostgreSQL service, which is only used by the database tests. Run all of these checks before finishing a code change, and focused tests while iterating. The job names `fmt`, `clippy`, `ubuntu-latest / test` and `ubuntu-24.04-arm / test` are required status checks on `master`, so renaming a job also means updating the branch protection rules.
 
 Configuration comes from environment variables or `.env` (see `src/config.rs`): `DATABASE_URL`, `IGDB_CLIENT_ID` and `IGDB_CLIENT_SECRET` are required; `SYNC_INTERVAL_HOURS` (default 24) and `IGDB_WEBHOOK_SECRET` are optional. Set `RUST_LOG` to see log output.
 
@@ -58,6 +59,7 @@ Polling cannot detect deletions. They only arrive through `POST /webhooks/igdb/g
 - Add or update tests for behavior changes, including invalid-input and edge cases.
 - Declare shared dependencies in `[workspace.dependencies]` and reference them with `.workspace = true`.
 - In `igdb-types`, optional fields use `skip_serializing_if`, vectors also use `default`, Unix timestamps use `ts_seconds_option` (with `default`), stored strings are generally `Box<str>`, and the large structs implement `Debug` by hand to leave out empty fields. IDs are newtypes in many places, with a hand-written `Debug` that prints only the inner value.
+- Database tests are in `data/tests/database.rs`. They use `#[sqlx::test]`, which gives each test a migrated database of its own on the server in `DATABASE_URL` (`.env` included, so point it at a development server). `#[ignore]` them so that other tests run without a database. CI runs only that target of the ignored tests.
 - Tests in `igdb/tests/` are `#[ignore]`d because they need API keys. They get their client from `common::setup()`, which loads `.env` and shares one rate limiter per test binary.
 - Update `README.md` when setup, configuration or API behavior changes, and keep this file current when structure, workflows or conventions change.
 - Avoid unrelated formatting or refactoring in the same change.
