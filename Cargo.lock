@@ -1156,6 +1156,11 @@ dependencies = [
 [[package]]
 name = "igdb-core"
 version = "0.1.0"
+dependencies = [
+ "chrono",
+ "url",
+ "uuid",
+]
 
 [[package]]
 name = "igdb-field-derive"

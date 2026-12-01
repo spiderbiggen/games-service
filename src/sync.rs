@@ -98,10 +98,10 @@ async fn sync_popularity(igdb: &Igdb<'static>, pool: &PgPool) -> anyhow::Result<
 /// Builds the query for the page of popularity values that follows `last_id`.
 fn popularity_query(last_id: u32, limit: Limit) -> QueryBuilder<PopularityPrimitive> {
     let filter = Condition::eq(
-        &PopularityPrimitiveFields::PopularityType,
+        PopularityPrimitiveFields::popularity_type,
         PLAYING_POPULARITY_TYPE,
     )
-    .and(Condition::gt(&PopularityPrimitiveFields::Id, last_id));
+    .and(Condition::gt(PopularityPrimitiveFields::id, last_id));
     QueryBuilder::new()
         .fields(PopularityPrimitive::core_fields())
         .filter(&filter)
@@ -445,9 +445,9 @@ fn games_page_query(
     range: IdRange,
     limit: Limit,
 ) -> QueryBuilder<IgdbGame> {
-    let mut filter = games_filter(since, now).and(Condition::gt(&GameFields::Id, range.after));
+    let mut filter = games_filter(since, now).and(Condition::gt(GameFields::id, range.after));
     if let Some(up_to) = range.up_to {
-        filter = filter.and(Condition::lte(&GameFields::Id, up_to));
+        filter = filter.and(Condition::lte(GameFields::id, up_to));
     }
     game_query()
         .filter(&filter)
@@ -480,26 +480,27 @@ fn games_filter(since: Option<DateTime<Utc>>, now: DateTime<Utc>) -> Filter<Igdb
 
     match since {
         None => filter,
-        Some(ts) => filter.and(Condition::gt(&GameFields::UpdatedAt, ts.timestamp()).or(
-            Condition::gte(&GameFields::FirstReleaseDate, ts.timestamp()),
-        )),
+        Some(ts) => filter.and(
+            Condition::gt(GameFields::updated_at, ts)
+                .or(Condition::gte(GameFields::first_release_date, ts)),
+        ),
     }
 }
 
 /// Matches the games that belong in the database: released, of a synced game type
 /// and not a version of another game.
 fn eligible_games_filter(now: DateTime<Utc>) -> Filter<IgdbGame> {
-    Condition::lt(&GameFields::FirstReleaseDate, now.timestamp())
+    Condition::lt(GameFields::first_release_date, now)
         .and(Condition::any_of(
-            &GameFields::GameType,
+            GameFields::game_type,
             SYNCED_GAME_TYPES.iter().copied(),
         ))
-        .and(Condition::is_null(&GameFields::VersionParent))
+        .and(Condition::is_null(GameFields::version_parent))
 }
 
 /// Matches the game with `id`, only if it is eligible to be synced.
 fn single_game_filter(id: NonZeroU32, now: DateTime<Utc>) -> Filter<IgdbGame> {
-    Condition::eq(&GameFields::Id, i64::from(id.get())).and(eligible_games_filter(now))
+    Condition::eq(GameFields::id, id.get()).and(eligible_games_filter(now))
 }
 
 /// Waits for all workers and returns how many returned an error or panicked.
@@ -612,6 +613,20 @@ mod tests {
 
     fn range(after: u32, up_to: Option<u32>) -> IdRange {
         IdRange { after, up_to }
+    }
+
+    #[test]
+    fn games_page_query_filters_by_the_id_range() {
+        for (up_to, id_filter) in [(None, "id > 5"), (Some(10), "id > 5 & id <= 10")] {
+            let query =
+                games_page_query(None, timestamp(2000), range(5, up_to), Limit::MAX).build();
+
+            let expected = format!(
+                "where first_release_date < 2000 & game_type = (0,4,8,9) \
+                 & version_parent = null & {id_filter};"
+            );
+            assert!(query.contains(&expected), "{query}");
+        }
     }
 
     fn igdb_game(id: u32) -> IgdbGame {

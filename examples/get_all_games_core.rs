@@ -30,9 +30,9 @@ async fn main() {
 
     let now = chrono::Utc::now();
     let limit = Limit::MAX;
-    let filter = Condition::lt(&GameFields::FirstReleaseDate, now.timestamp())
-        .and(Condition::any_of(&GameFields::GameType, [0u32, 4, 8, 9]))
-        .and(Condition::is_null(&GameFields::VersionParent));
+    let filter = Condition::lt(GameFields::first_release_date, now)
+        .and(Condition::any_of(GameFields::game_type, [0, 4, 8, 9]))
+        .and(Condition::is_null(GameFields::version_parent));
     let builder = QueryBuilder::new()
         .fields(Game::core_fields())
         .fields(&[GameFields::FirstReleaseDate, GameFields::GameType])

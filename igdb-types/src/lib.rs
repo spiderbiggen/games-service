@@ -1,12 +1,38 @@
 use chrono::serde::ts_seconds_option::deserialize as ts_seconds_option;
 use chrono::{DateTime, Utc};
-use igdb_core::QueryFields;
+use igdb_core::{FieldType, Operand, QueryFields, kind};
 use igdb_field_derive::FieldNames;
 use serde::{Deserialize, Serialize};
 use std::fmt::Debug;
 use std::num::NonZeroU32;
 use url::Url;
 use uuid::Uuid;
+
+/// Makes ID types filterable: their fields can be compared with them.
+macro_rules! filterable_ids {
+    ($($id:ident),+) => {
+        $(
+            impl FieldType for $id {
+                type Kind = kind::Id<$id>;
+            }
+
+            impl Operand<kind::Id<$id>> for $id {
+                fn push_to(self, query: &mut String) {
+                    Operand::<kind::Id<$id>>::push_to(u32::from(self.0), query);
+                }
+            }
+        )+
+    };
+}
+
+filterable_ids!(
+    GameId,
+    AgeRatingId,
+    AlterNativeNameId,
+    GameTypeId,
+    GenreId,
+    PlatformId
+);
 
 #[derive(Serialize, Deserialize)]
 pub struct GameId(pub NonZeroU32);
@@ -71,6 +97,10 @@ pub enum CoverRef {
         #[serde(skip_serializing_if = "Option::is_none")]
         image_id: Option<Box<str>>,
     },
+}
+
+impl FieldType for CoverRef {
+    type Kind = kind::Id<CoverRef>;
 }
 
 #[derive(Serialize, Deserialize, FieldNames)]
