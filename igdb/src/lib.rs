@@ -23,6 +23,37 @@ pub use filter::{Condition, FieldPath, Filter, FilterValue};
 pub const IGDB_RATE_LIMIT: Quota =
     Quota::per_second(NonZeroU32::new(4).expect("4 requests per second is a valid rate limit"));
 
+const TOKEN_URL: &str = "https://id.twitch.tv/oauth2/token";
+
+#[derive(Debug, Deserialize)]
+struct AccessTokenResponse {
+    access_token: Box<str>,
+    expires_in: u64,
+}
+
+/// Requests an access token from the OAuth endpoint at `url`.
+///
+/// The credentials are sent in the body, and errors don't include the URL, so that
+/// neither can put the client secret into an error message.
+async fn request_token(
+    client: &reqwest::Client,
+    url: &str,
+    client_id: &str,
+    client_secret: &str,
+) -> Result<AccessTokenResponse, reqwest::Error> {
+    let credentials = [
+        ("client_id", client_id),
+        ("client_secret", client_secret),
+        ("grant_type", "client_credentials"),
+    ];
+    async {
+        let request = client.post(url).form(&credentials);
+        request.send().await?.error_for_status()?.json().await
+    }
+    .await
+    .map_err(reqwest::Error::without_url)
+}
+
 #[derive(Clone)]
 pub struct Igdb<'config> {
     client_id: &'config str,
@@ -62,12 +93,6 @@ impl<'config> Igdb<'config> {
     }
 
     async fn ensure_authenticated(&self) -> Result<Arc<str>, Error> {
-        #[derive(Debug, Deserialize)]
-        struct AccessTokenResponse {
-            access_token: Box<str>,
-            expires_in: u64,
-        }
-
         let request_time = Instant::now();
         // Return immediately if we have a valid token and it's not expired yet.
         if let Some(token) = self.access_token.read().await.as_ref()
@@ -76,14 +101,9 @@ impl<'config> Igdb<'config> {
             return Ok(Arc::clone(&token.access_token));
         }
 
-        let url = format!(
-            "https://id.twitch.tv/oauth2/token?client_id={}&client_secret={}&grant_type=client_credentials",
-            self.client_id, self.client_secret
-        );
         let mut write_guard = self.access_token.write().await;
-        let request = self.client.post(url);
-        let response = request.send().await?.error_for_status()?;
-        let body: AccessTokenResponse = response.json().await?;
+        let body =
+            request_token(&self.client, TOKEN_URL, self.client_id, self.client_secret).await?;
         let access_token = Arc::from(body.access_token);
         *write_guard = Some(AccessToken {
             access_token: Arc::clone(&access_token),
@@ -451,6 +471,117 @@ impl<Q: QueryFields> QueryBuilder<Q> {
 mod tests {
     use super::*;
     use igdb_types::GameFields;
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpListener;
+    use std::thread::JoinHandle;
+
+    const SECRET: &str = "secret&with=reserved+characters";
+
+    /// Answers one request with `status` and `body`. Returns the URL to call and
+    /// the request line and body it receives.
+    fn token_server(
+        status: &'static str,
+        body: &'static str,
+    ) -> (String, JoinHandle<(String, String)>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/token", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream);
+            let mut request_line = String::new();
+            reader.read_line(&mut request_line).unwrap();
+            let mut length = 0;
+            loop {
+                let mut header = String::new();
+                reader.read_line(&mut header).unwrap();
+                if header == "\r\n" {
+                    break;
+                }
+                if let Some(value) = header.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = value.trim().parse().unwrap();
+                }
+            }
+            let mut received = vec![0; length];
+            reader.read_exact(&mut received).unwrap();
+            write!(
+                reader.get_mut(),
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+            (
+                request_line.trim_end().to_owned(),
+                String::from_utf8(received).unwrap(),
+            )
+        });
+        (url, server)
+    }
+
+    async fn token_from(url: &str) -> Result<AccessTokenResponse, reqwest::Error> {
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        request_token(&client, url, "id", SECRET).await
+    }
+
+    fn assert_reveals_nothing(error: reqwest::Error) {
+        assert!(error.url().is_none(), "{error:?}");
+        let message = Error::from(error).to_string();
+        assert!(!message.contains("secret"), "{message}");
+        assert!(!message.contains("/token"), "{message}");
+    }
+
+    #[tokio::test]
+    async fn token_credentials_are_sent_in_the_body() {
+        let (url, server) = token_server("200 OK", r#"{"access_token":"abc","expires_in":60}"#);
+
+        let token = token_from(&url).await.unwrap();
+
+        assert_eq!(&*token.access_token, "abc");
+        assert_eq!(token.expires_in, 60);
+        let (request_line, body) = server.join().unwrap();
+        assert_eq!(request_line, "POST /token HTTP/1.1");
+        assert_eq!(
+            body,
+            "client_id=id&client_secret=secret%26with%3Dreserved%2Bcharacters\
+             &grant_type=client_credentials"
+        );
+    }
+
+    #[tokio::test]
+    async fn rejected_token_request_does_not_reveal_the_secret_or_url() {
+        let (url, server) = token_server("403 Forbidden", "");
+
+        let error = token_from(&url).await.unwrap_err();
+
+        server.join().unwrap();
+        assert!(error.is_status());
+        assert_reveals_nothing(error);
+    }
+
+    #[tokio::test]
+    async fn unreadable_token_response_does_not_reveal_the_secret_or_url() {
+        let (url, server) = token_server("200 OK", "not json");
+
+        let error = token_from(&url).await.unwrap_err();
+
+        server.join().unwrap();
+        assert!(error.is_decode());
+        assert_reveals_nothing(error);
+    }
+
+    #[tokio::test]
+    async fn unreachable_token_endpoint_does_not_reveal_the_secret_or_url() {
+        // The listener is dropped at once, so nothing accepts connections here.
+        let address = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap();
+
+        let error = token_from(&format!("http://{address}/token"))
+            .await
+            .unwrap_err();
+
+        assert_reveals_nothing(error);
+    }
 
     #[test]
     fn query_builder_new_is_empty() {
