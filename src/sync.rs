@@ -328,23 +328,18 @@ async fn sync_games(
     let mut total = 0usize;
     let mut skipped = 0usize;
     let mut failed_upserts = 0usize;
-    while let Some(games) = rx.recv().await {
-        for game in games {
-            match game_from_igdb(game) {
-                Some(domain_game) => {
-                    if let Err(e) = data::upsert_game(pool, &domain_game).await {
-                        warn!("failed to upsert game {}: {e}", domain_game.id.0);
-                        failed_upserts += 1;
-                        continue;
-                    }
-                    total += 1;
-                    if total.is_multiple_of(500) {
-                        debug!("synced {total} games");
-                    }
-                }
-                None => skipped += 1,
-            }
+    while let Some(page) = rx.recv().await {
+        let received = page.len();
+        let games: Vec<_> = page.into_iter().filter_map(game_from_igdb).collect();
+        skipped += received - games.len();
+
+        let failed = data::upsert_games(pool, &games).await;
+        for (id, e) in &failed {
+            warn!("failed to upsert game {id}: {e}", id = id.0);
         }
+        failed_upserts += failed.len();
+        total += games.len() - failed.len();
+        debug!("synced {total} games");
     }
 
     info!("synced {total} games ({skipped} skipped due to missing required fields)");
