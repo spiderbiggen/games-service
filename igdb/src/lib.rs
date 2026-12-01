@@ -7,15 +7,17 @@ use crate::models::AccessToken;
 use governor::{DefaultDirectRateLimiter, Quota, RateLimiter};
 pub use igdb_core::{AsStr, QueryFields};
 use igdb_types::{Game, GameType, Genre, Platform, PopularityPrimitive};
-use reqwest::Method;
+use reqwest::StatusCode;
 use rustc_hash::FxHashSet;
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use std::borrow::Cow;
 use std::marker::PhantomData;
 use std::num::{NonZeroU16, NonZeroU32};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::RwLock;
+use tracing::warn;
 
 pub use filter::{Condition, FieldPath, Filter, FilterValue};
 
@@ -101,6 +103,22 @@ async fn cached_token<E>(
     Ok(access_token)
 }
 
+/// Removes the `rejected` token from `cache`, unless another has replaced it.
+async fn forget_token(cache: &RwLock<Option<AccessToken>>, rejected: &str) {
+    let mut cache = cache.write().await;
+    if cache
+        .as_ref()
+        .is_some_and(|token| &*token.access_token == rejected)
+    {
+        *cache = None;
+    }
+}
+
+/// A client for the IGDB API.
+///
+/// If the API rejects the access token, the request is made once more with a new
+/// one. Other failures are returned as they are. [`error::Error::is_temporary`]
+/// tells whether making the request again can help.
 #[derive(Clone)]
 pub struct Igdb<'config> {
     client_id: &'config str,
@@ -108,6 +126,7 @@ pub struct Igdb<'config> {
     client: reqwest::Client,
     governor: Arc<DefaultDirectRateLimiter>,
     access_token: Arc<RwLock<Option<AccessToken>>>,
+    token_url: Arc<str>,
 }
 
 impl<'config> Igdb<'config> {
@@ -136,37 +155,52 @@ impl<'config> Igdb<'config> {
             client,
             governor,
             access_token: Arc::new(RwLock::new(None)),
+            token_url: TOKEN_URL.into(),
         })
     }
 
-    async fn ensure_authenticated(&self) -> Result<Arc<str>, Error> {
-        let request = request_token(&self.client, TOKEN_URL, self.client_id, self.client_secret);
-        Ok(cached_token(&self.access_token, request).await?)
+    async fn ensure_authenticated(&self) -> Result<Arc<str>, reqwest::Error> {
+        let request = request_token(
+            &self.client,
+            &self.token_url,
+            self.client_id,
+            self.client_secret,
+        );
+        cached_token(&self.access_token, request).await
     }
 
-    async fn request(
+    /// Sends an API request with the current token. If the API rejects the token,
+    /// it's removed from the cache.
+    async fn send(
         &self,
-        method: Method,
         url: &str,
-        body: Option<String>,
-    ) -> Result<reqwest::Response, Error> {
+        body: Option<&str>,
+    ) -> Result<reqwest::Response, reqwest::Error> {
         let access_token = self.ensure_authenticated().await?;
         self.governor.until_ready().await;
 
-        let mut request = self.client.request(method, url).bearer_auth(access_token);
+        let mut request = self.client.post(url).bearer_auth(&access_token);
         if let Some(body) = body {
-            request = request.body(body);
+            request = request.body(body.to_owned());
         }
-        let result = request.send().await?.error_for_status()?;
-        Ok(result)
+        let response = request.send().await?;
+        if response.status() == StatusCode::UNAUTHORIZED {
+            forget_token(&self.access_token, &access_token).await;
+        }
+        Ok(response)
     }
 
-    async fn post_request(
+    async fn post_json<T: DeserializeOwned>(
         &self,
         url: &str,
         body: Option<String>,
-    ) -> Result<reqwest::Response, Error> {
-        self.request(Method::POST, url, body).await
+    ) -> Result<T, Error> {
+        let mut response = self.send(url, body.as_deref()).await?;
+        if response.status() == StatusCode::UNAUTHORIZED {
+            warn!("IGDB rejected the access token, trying again with a new one");
+            response = self.send(url, body.as_deref()).await?;
+        }
+        Ok(response.error_for_status()?.json().await?)
     }
 
     pub async fn games(
@@ -175,9 +209,7 @@ impl<'config> Igdb<'config> {
     ) -> Result<Vec<Game>, Error> {
         let url = "https://api.igdb.com/v4/games";
         let body = query_builder.map(QueryBuilder::build);
-        let result = self.post_request(url, body).await?;
-        let body = result.json().await?;
-        Ok(body)
+        self.post_json(url, body).await
     }
 
     pub async fn game_types(
@@ -186,9 +218,7 @@ impl<'config> Igdb<'config> {
     ) -> Result<Vec<GameType>, Error> {
         let url = "https://api.igdb.com/v4/game_types";
         let body = query_builder.map(QueryBuilder::build);
-        let result = self.post_request(url, body).await?;
-        let body = result.json().await?;
-        Ok(body)
+        self.post_json(url, body).await
     }
 
     pub async fn genres(
@@ -197,9 +227,7 @@ impl<'config> Igdb<'config> {
     ) -> Result<Vec<Genre>, Error> {
         let url = "https://api.igdb.com/v4/genres";
         let body = query_builder.map(QueryBuilder::build);
-        let result = self.post_request(url, body).await?;
-        let body = result.json().await?;
-        Ok(body)
+        self.post_json(url, body).await
     }
 
     pub async fn popularity_primitives(
@@ -208,9 +236,7 @@ impl<'config> Igdb<'config> {
     ) -> Result<Vec<PopularityPrimitive>, Error> {
         let url = "https://api.igdb.com/v4/popularity_primitives";
         let body = query_builder.map(QueryBuilder::build);
-        let result = self.post_request(url, body).await?;
-        let body = result.json().await?;
-        Ok(body)
+        self.post_json(url, body).await
     }
 
     pub async fn platforms(
@@ -219,9 +245,7 @@ impl<'config> Igdb<'config> {
     ) -> Result<Vec<Platform>, Error> {
         let url = "https://api.igdb.com/v4/platforms";
         let body = query_builder.map(QueryBuilder::build);
-        let result = self.post_request(url, body).await?;
-        let body = result.json().await?;
-        Ok(body)
+        self.post_json(url, body).await
     }
 }
 
@@ -503,7 +527,8 @@ mod tests {
     use super::*;
     use igdb_types::GameFields;
     use std::io::{BufRead, BufReader, Write};
-    use std::net::TcpListener;
+    use std::net::{TcpListener, TcpStream};
+    use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::thread::JoinHandle;
 
@@ -519,17 +544,209 @@ mod tests {
         let url = format!("http://{}/token", listener.local_addr().unwrap());
         let server = std::thread::spawn(move || {
             let (stream, _) = listener.accept().unwrap();
-            let mut reader = BufReader::new(stream);
-            let request = read_request(&mut reader);
-            write!(
-                reader.get_mut(),
-                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            )
-            .unwrap();
-            request
+            answer(stream, &Reply::new(status, body))
         });
         (url, server)
+    }
+
+    /// A response of a fake server.
+    struct Reply {
+        status: &'static str,
+        body: &'static str,
+        /// Closes the connection before all of the body is sent.
+        cut_off: bool,
+    }
+
+    impl Reply {
+        fn new(status: &'static str, body: &'static str) -> Self {
+            Self {
+                status,
+                body,
+                cut_off: false,
+            }
+        }
+    }
+
+    /// Reads one request, answers it with `reply` and closes the connection.
+    fn answer(stream: TcpStream, reply: &Reply) -> (String, String) {
+        let mut reader = BufReader::new(stream);
+        let request = read_request(&mut reader);
+        respond(reader.get_mut(), reply);
+        request
+    }
+
+    fn respond(stream: &mut TcpStream, reply: &Reply) {
+        let length = reply.body.len() + if reply.cut_off { 100 } else { 0 };
+        write!(
+            stream,
+            "HTTP/1.1 {}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{}",
+            reply.status, reply.body
+        )
+        .unwrap();
+    }
+
+    /// Request lines received by a fake server, in order.
+    type Requests = Arc<Mutex<Vec<String>>>;
+
+    /// A client whose tokens come from a fake server which gives `replies` to the
+    /// requests it gets, in order. Returns the client, the URL of an API endpoint
+    /// on that server and the requests it received.
+    fn fake_api(replies: Vec<Reply>) -> (Igdb<'static>, String, Requests) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let requests = Requests::default();
+        let received = Arc::clone(&requests);
+        std::thread::spawn(move || {
+            for reply in replies {
+                let (stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(stream);
+                let (request_line, _) = read_request(&mut reader);
+                // Recorded before answering, so the client can't finish first.
+                received.lock().unwrap().push(request_line);
+                respond(reader.get_mut(), &reply);
+            }
+        });
+
+        let mut igdb = Igdb::new("id", SECRET).unwrap();
+        igdb.client = client_builder(CONNECT_TIMEOUT, REQUEST_TIMEOUT)
+            .no_proxy()
+            .build()
+            .unwrap();
+        igdb.token_url = format!("http://{address}/token").into();
+        (igdb, format!("http://{address}/games"), requests)
+    }
+
+    const TOKEN: &str = r#"{"access_token":"abc","expires_in":3600}"#;
+    const API: &str = "POST /games HTTP/1.1";
+    const AUTH: &str = "POST /token HTTP/1.1";
+
+    fn token_reply() -> Reply {
+        Reply::new("200 OK", TOKEN)
+    }
+
+    async fn ids(igdb: &Igdb<'_>, url: &str) -> Result<Vec<u32>, Error> {
+        let request = igdb.post_json(url, None);
+        tokio::time::timeout(Duration::from_secs(10), request)
+            .await
+            .expect("the request should finish")
+    }
+
+    fn status_of(error: &Error) -> Option<StatusCode> {
+        match error {
+            Error::Request(error) => error.status(),
+            _ => None,
+        }
+    }
+
+    /// Makes a request that the server answers with `reply`, and checks that it's
+    /// only made once.
+    async fn failure_of(reply: Reply) -> Error {
+        let (igdb, url, requests) =
+            fake_api(vec![token_reply(), reply, Reply::new("200 OK", "[1]")]);
+
+        let error = ids(&igdb, &url).await.unwrap_err();
+
+        assert_eq!(*requests.lock().unwrap(), [AUTH, API]);
+        error
+    }
+
+    #[tokio::test]
+    async fn rate_limit_and_server_errors_are_temporary() {
+        for status in [
+            "429 Too Many Requests",
+            "500 Internal Server Error",
+            "503 Service Unavailable",
+        ] {
+            let error = failure_of(Reply::new(status, "")).await;
+
+            assert!(error.is_temporary(), "{status}");
+        }
+    }
+
+    #[tokio::test]
+    async fn rejected_request_is_not_temporary() {
+        let error = failure_of(Reply::new("400 Bad Request", "")).await;
+
+        assert_eq!(status_of(&error), Some(StatusCode::BAD_REQUEST));
+        assert!(!error.is_temporary());
+    }
+
+    #[tokio::test]
+    async fn broken_response_is_temporary() {
+        let reply = Reply {
+            cut_off: true,
+            ..Reply::new("200 OK", "[1,")
+        };
+
+        let error = failure_of(reply).await;
+
+        assert!(error.is_temporary(), "{error:?}");
+    }
+
+    #[tokio::test]
+    async fn invalid_json_is_not_temporary() {
+        let error = failure_of(Reply::new("200 OK", "not json")).await;
+
+        assert!(!error.is_temporary(), "{error:?}");
+    }
+
+    #[tokio::test]
+    async fn rejected_token_is_replaced() {
+        let (igdb, url, requests) = fake_api(vec![
+            token_reply(),
+            Reply::new("401 Unauthorized", ""),
+            token_reply(),
+            Reply::new("200 OK", "[1]"),
+        ]);
+
+        assert_eq!(ids(&igdb, &url).await.unwrap(), [1]);
+        assert_eq!(*requests.lock().unwrap(), [AUTH, API, AUTH, API]);
+    }
+
+    #[tokio::test]
+    async fn token_is_only_replaced_once_per_request() {
+        let unauthorized = || Reply::new("401 Unauthorized", "");
+        let (igdb, url, requests) = fake_api(vec![
+            token_reply(),
+            unauthorized(),
+            token_reply(),
+            unauthorized(),
+            token_reply(),
+        ]);
+
+        let error = ids(&igdb, &url).await.unwrap_err();
+
+        assert_eq!(status_of(&error), Some(StatusCode::UNAUTHORIZED));
+        assert!(!error.is_temporary());
+        assert_eq!(*requests.lock().unwrap(), [AUTH, API, AUTH, API]);
+        // The rejected token isn't left for the next request.
+        assert!(igdb.access_token.read().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn token_failures_are_classified() {
+        for (status, temporary) in [
+            ("500 Internal Server Error", true),
+            ("403 Forbidden", false),
+        ] {
+            let (igdb, url, requests) = fake_api(vec![Reply::new(status, ""), token_reply()]);
+
+            let error = ids(&igdb, &url).await.unwrap_err();
+
+            assert_eq!(error.is_temporary(), temporary, "{status}");
+            assert_eq!(*requests.lock().unwrap(), [AUTH]);
+        }
+    }
+
+    #[tokio::test]
+    async fn forgetting_a_token_keeps_its_replacement() {
+        let cache = cache_expiring_in(Duration::from_secs(60));
+
+        forget_token(&cache, "older").await;
+        assert!(cache.read().await.is_some());
+
+        forget_token(&cache, "cached").await;
+        assert!(cache.read().await.is_none());
     }
 
     /// Reads one request and returns its request line and body.
@@ -574,11 +791,15 @@ mod tests {
         request_token(&client, url, "id", SECRET).await
     }
 
-    fn assert_reveals_nothing(error: reqwest::Error) {
+    /// Checks that the error of a token request reveals nothing, and returns
+    /// whether it's temporary.
+    fn assert_reveals_nothing(error: reqwest::Error) -> bool {
         assert!(error.url().is_none(), "{error:?}");
-        let message = Error::from(error).to_string();
+        let error = Error::from(error);
+        let message = error.to_string();
         assert!(!message.contains("secret"), "{message}");
         assert!(!message.contains("/token"), "{message}");
+        error.is_temporary()
     }
 
     #[tokio::test]
@@ -606,7 +827,7 @@ mod tests {
 
         server.join().unwrap();
         assert!(error.is_status());
-        assert_reveals_nothing(error);
+        assert!(!assert_reveals_nothing(error));
     }
 
     #[tokio::test]
@@ -617,7 +838,7 @@ mod tests {
 
         server.join().unwrap();
         assert!(error.is_decode());
-        assert_reveals_nothing(error);
+        assert!(!assert_reveals_nothing(error));
     }
 
     #[tokio::test]
@@ -632,7 +853,7 @@ mod tests {
             .await
             .unwrap_err();
 
-        assert_reveals_nothing(error);
+        assert!(assert_reveals_nothing(error));
     }
 
     #[tokio::test]
@@ -644,7 +865,7 @@ mod tests {
         let error = token_with_short_timeout(&url).await;
 
         assert!(error.is_timeout(), "{error:?}");
-        assert_reveals_nothing(error);
+        assert!(assert_reveals_nothing(error));
     }
 
     #[tokio::test]
@@ -671,7 +892,7 @@ mod tests {
         server.join().unwrap();
         // A decode error shows that the headers arrived and reading the body timed out.
         assert!(error.is_decode() && error.is_timeout(), "{error:?}");
-        assert_reveals_nothing(error);
+        assert!(assert_reveals_nothing(error));
     }
 
     /// A token request that takes a while. The first `failures` requests made fail.
