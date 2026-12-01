@@ -50,6 +50,21 @@ async fn games_search_text_cannot_change_the_query() {
 
 #[ignore = "requires api key"]
 #[tokio::test]
+async fn games_franchise_ids_can_be_read() {
+    let igdb = common::setup();
+    let builder = QueryBuilder::new()
+        .fields(&[GameFields::Franchise, GameFields::Franchises])
+        .filter_raw("franchise != null")
+        .limit(Limit::MAX);
+
+    let games = igdb.games(Some(&builder)).await.unwrap();
+
+    assert!(!games.is_empty());
+    assert!(games.iter().all(|game| game.franchise.is_some()));
+}
+
+#[ignore = "requires api key"]
+#[tokio::test]
 async fn games_max_offset() {
     const LIMIT: Limit = Limit::new(10).unwrap();
     let igdb = common::setup();

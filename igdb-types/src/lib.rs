@@ -127,11 +127,15 @@ pub struct Game {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub forks: Vec<GameId>,
     /// The main franchise
+    ///
+    /// Franchise/properties/id
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub franchise: Option<Box<str>>,
+    pub franchise: Option<u32>,
     /// Other franchises the game belongs to
+    ///
+    /// Franchise/properties/id
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub franchises: Vec<GameId>,
+    pub franchises: Vec<u32>,
     /// The game engine used in this game
     ///
     /// GameEngine/properties/id
