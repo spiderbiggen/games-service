@@ -140,18 +140,73 @@ pub async fn upsert_platform(pool: &PgPool, platform: &Platform) -> Result<PgQue
 // games
 // ---------------------------------------------------------------------------
 
-pub async fn upsert_game(pool: &PgPool, game: &Game) -> Result<PgQueryResult> {
-    let genre_ids: Vec<i32> = game.genre_ids.iter().map(|&n| n as i32).collect();
-    let platform_ids: Vec<i32> = game.platform_ids.iter().map(|&n| n as i32).collect();
-    let game_mode_ids: Vec<i32> = game.game_mode_ids.iter().map(|&n| n as i32).collect();
-    let theme_ids: Vec<i32> = game.theme_ids.iter().map(|&n| n as i32).collect();
+/// A game as [`upsert_batch`] sends it to `PostgreSQL`.
+///
+/// The field names must match the columns of the record in that query. sqlx can't
+/// check that, and a missing field is saved as `NULL`, so a database test saves
+/// and loads a game with every field set.
+#[derive(serde::Serialize)]
+struct UpsertRow<'a> {
+    id: u32,
+    kind: u32,
+    slug: &'a str,
+    name: &'a str,
+    summary: Option<&'a str>,
+    cover_image_id: Option<&'a str>,
+    genre_ids: &'a [u32],
+    platform_ids: &'a [u32],
+    game_mode_ids: &'a [u32],
+    theme_ids: &'a [u32],
+    first_release_date: DateTime<Utc>,
+    total_rating: Option<f64>,
+    total_rating_count: Option<u32>,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+}
 
+impl<'a> From<&'a Game> for UpsertRow<'a> {
+    fn from(game: &'a Game) -> Self {
+        UpsertRow {
+            id: game.id.0.get(),
+            kind: game.kind.0,
+            slug: &game.slug,
+            name: &game.name,
+            summary: game.summary.as_deref(),
+            cover_image_id: game.cover_image_id.as_deref(),
+            genre_ids: &game.genre_ids,
+            platform_ids: &game.platform_ids,
+            game_mode_ids: &game.game_mode_ids,
+            theme_ids: &game.theme_ids,
+            first_release_date: game.first_release_date,
+            total_rating: game.total_rating,
+            total_rating_count: game.total_rating_count,
+            created_at: game.created_at,
+            updated_at: game.updated_at,
+        }
+    }
+}
+
+/// Inserts or updates all of `games` with one statement, so either all or none of
+/// them are saved. Each game may only occur once.
+async fn upsert_batch(pool: &PgPool, games: &[Game]) -> Result<PgQueryResult> {
+    let rows: Vec<UpsertRow> = games.iter().map(UpsertRow::from).collect();
+
+    // The games travel as JSON because their id lists differ in length, which the
+    // arrays that UNNEST takes can't hold.
     sqlx::query!(
         "INSERT INTO games
              (id, kind, slug, name, summary, cover_image_id, genre_ids, platform_ids,
-              first_release_date, total_rating, total_rating_count,
-              created_at, updated_at, game_mode_ids, theme_ids)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+              game_mode_ids, theme_ids, first_release_date, total_rating,
+              total_rating_count, created_at, updated_at)
+         SELECT id, kind, slug, name, summary, cover_image_id, genre_ids, platform_ids,
+                game_mode_ids, theme_ids, first_release_date, total_rating,
+                total_rating_count, created_at, updated_at
+         FROM jsonb_to_recordset($1) AS game(
+             id INTEGER, kind INTEGER, slug TEXT, name TEXT, summary TEXT,
+             cover_image_id TEXT, genre_ids INTEGER[], platform_ids INTEGER[],
+             game_mode_ids INTEGER[], theme_ids INTEGER[], first_release_date TIMESTAMPTZ,
+             total_rating DOUBLE PRECISION, total_rating_count INTEGER,
+             created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ)
          ON CONFLICT (id) DO UPDATE SET
              kind               = EXCLUDED.kind,
              slug               = EXCLUDED.slug,
@@ -160,32 +215,40 @@ pub async fn upsert_game(pool: &PgPool, game: &Game) -> Result<PgQueryResult> {
              cover_image_id     = EXCLUDED.cover_image_id,
              genre_ids          = EXCLUDED.genre_ids,
              platform_ids       = EXCLUDED.platform_ids,
+             game_mode_ids      = EXCLUDED.game_mode_ids,
+             theme_ids          = EXCLUDED.theme_ids,
              first_release_date = EXCLUDED.first_release_date,
              total_rating       = EXCLUDED.total_rating,
              total_rating_count = EXCLUDED.total_rating_count,
              created_at         = EXCLUDED.created_at,
-             updated_at         = EXCLUDED.updated_at,
-             game_mode_ids      = EXCLUDED.game_mode_ids,
-             theme_ids          = EXCLUDED.theme_ids",
-        game.id.0.get() as i32,
-        game.kind.0 as i32,
-        game.slug,
-        game.name,
-        game.summary.as_deref(),
-        game.cover_image_id.as_deref(),
-        &genre_ids,
-        &platform_ids,
-        game.first_release_date,
-        game.total_rating,
-        game.total_rating_count.map(|n| n as i32),
-        game.created_at,
-        game.updated_at,
-        &game_mode_ids,
-        &theme_ids
+             updated_at         = EXCLUDED.updated_at",
+        sqlx::types::Json(rows) as _
     )
     .execute(pool)
     .await
     .map_err(Into::into)
+}
+
+pub async fn upsert_game(pool: &PgPool, game: &Game) -> Result<PgQueryResult> {
+    upsert_batch(pool, std::slice::from_ref(game)).await
+}
+
+/// Saves `games` with one statement. If that fails, saves them one at a time, so
+/// that one bad game doesn't keep the others from being saved.
+///
+/// Returns the games that couldn't be saved, with the reason.
+pub async fn upsert_games(pool: &PgPool, games: &[Game]) -> Vec<(GameId, Error)> {
+    if games.is_empty() || upsert_batch(pool, games).await.is_ok() {
+        return Vec::new();
+    }
+
+    let mut failed = Vec::new();
+    for game in games {
+        if let Err(e) = upsert_game(pool, game).await {
+            failed.push((game.id, e));
+        }
+    }
+    failed
 }
 
 // ---------------------------------------------------------------------------
