@@ -5,7 +5,7 @@
 //! without a database.
 
 use chrono::{DateTime, Utc};
-use data::{ListGamesQuery, PgPool, SortField, SortOrder};
+use data::{ListGamesQuery, PgPool, PgPoolOptions, SortField, SortOrder};
 use domain::{Game, GameId, GamePopularity, GameTypeId};
 use std::num::NonZeroU32;
 
@@ -451,4 +451,25 @@ async fn popularity_sort_ranks_name_matches(pool: PgPool) {
         list_ids(&pool, by_popularity(Some("mine"))).await,
         [3, 4, 5, 2, 1]
     );
+}
+
+/// A cached statement could get a generic plan, see `list_games`.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL"]
+async fn list_query_is_not_kept_prepared(pool: PgPool) {
+    // One connection, as prepared statements belong to a session.
+    let single = PgPoolOptions::new()
+        .max_connections(1)
+        .connect_with(pool.connect_options().as_ref().clone())
+        .await
+        .unwrap();
+
+    list_ids(&single, by_popularity(Some("a"))).await;
+
+    let prepared: Vec<String> = sqlx::query_scalar("SELECT statement FROM pg_prepared_statements")
+        .fetch_all(&single)
+        .await
+        .unwrap();
+    let kept = prepared.iter().any(|sql| sql.contains("FROM games g"));
+    assert!(!kept, "{prepared:?}");
 }
