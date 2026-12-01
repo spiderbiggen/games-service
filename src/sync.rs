@@ -9,13 +9,17 @@ use igdb::models::{
     PopularityPrimitiveFields,
 };
 use igdb::{Filter, Igdb, Limit, QueryBuilder, QueryFields};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::num::NonZeroU32;
+use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 use tracing::{debug, error, info, warn};
 
 const CONCURRENCY: u32 = 4;
+/// How many id ranges the games after the first page are split into. There are
+/// more than workers, so that a dense range doesn't leave the others idle.
+const GAME_ID_RANGES: NonZeroU32 = NonZeroU32::new(16).unwrap();
 /// Main Game (0), Standalone Expansion (4), Remake (8), Remaster (9)
 const SYNCED_GAME_TYPES: [u32; 4] = [0, 4, 8, 9];
 /// IGDB's "Playing" popularity type: additions to users' "Playing" lists.
@@ -282,43 +286,38 @@ async fn sync_games(
     since: Option<DateTime<Utc>>,
 ) -> anyhow::Result<()> {
     let limit = Limit::MAX;
-    let limit_u32 = u32::from(limit.get());
-    let offset_delta = CONCURRENCY * limit_u32;
+    // Fixed for the whole sync, so that every page matches the same games.
+    let now = Utc::now();
 
-    let filter = games_filter(since, Utc::now());
-
-    let base_builder = game_query()
-        .filter(&filter)
-        .sort_asc(&GameFields::Id)
-        .limit(limit);
+    let first_query = games_page_query(since, now, IdRange::ALL, limit);
+    let first_page = igdb.games(Some(&first_query)).await?;
+    let ranges = remaining_ranges(&first_page, limit, || async move {
+        let query = highest_game_query(since, now);
+        let games = igdb.games(Some(&query)).await?;
+        anyhow::Ok(games.first().map(|game| game.id.0.get()))
+    })
+    .await?;
 
     let (tx, mut rx) = mpsc::channel::<Vec<IgdbGame>>(CONCURRENCY as usize);
+    tx.send(first_page).await?;
 
+    let ranges = Arc::new(Mutex::new(VecDeque::from(ranges)));
     let mut workers = JoinSet::new();
     for worker_id in 0..CONCURRENCY {
         let igdb = igdb.clone();
         let tx = tx.clone();
-        let mut offset = limit_u32 * worker_id;
-        let mut builder = base_builder.clone().offset(offset);
+        let ranges = Arc::clone(&ranges);
 
         workers.spawn(async move {
-            loop {
-                match igdb.games(Some(&builder)).await {
-                    Ok(games) => {
-                        let received = games.len();
-                        if tx.send(games).await.is_err() {
-                            break;
-                        }
-                        if received < limit_u32 as usize {
-                            break;
-                        }
-                        offset += offset_delta;
-                        builder = builder.offset(offset);
-                    }
-                    Err(e) => {
-                        error!("[worker {worker_id}] IGDB request failed: {e}");
-                        return Err(e);
-                    }
+            while let Some(range) = next_range(&ranges) {
+                let fetch_page = |range| {
+                    let query = games_page_query(since, now, range, limit);
+                    let igdb = igdb.clone();
+                    async move { igdb.games(Some(&query)).await }
+                };
+                if let Err(e) = send_game_pages(range, limit, fetch_page, &tx).await {
+                    error!("[worker {worker_id}] IGDB request failed: {e}");
+                    return Err(e);
                 }
             }
             Ok(())
@@ -352,6 +351,120 @@ async fn sync_games(
 
     let failed_workers = count_failed_workers(workers).await;
     check_games_sync(failed_workers, failed_upserts)
+}
+
+/// The game ids greater than `after`, up to and including `up_to` if it is set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct IdRange {
+    after: u32,
+    up_to: Option<u32>,
+}
+
+impl IdRange {
+    const ALL: Self = Self {
+        after: 0,
+        up_to: None,
+    };
+}
+
+/// Splits the ids after `after` into at most `parts` ranges of about equal width,
+/// based on the `highest` id to sync. The last range has no upper bound, so games
+/// added during the sync can still be fetched.
+fn split_ids(after: u32, highest: u32, parts: NonZeroU32) -> Vec<IdRange> {
+    let span = highest.saturating_sub(after);
+    let parts = parts.get().min(span).max(1);
+    let width = span / parts;
+    (0..parts)
+        .map(|part| {
+            let start = after + part * width;
+            IdRange {
+                after: start,
+                up_to: (part + 1 < parts).then(|| start + width),
+            }
+        })
+        .collect()
+}
+
+/// Returns the id ranges that still have to be fetched after the first page of all
+/// games. A page that isn't full is the last one, so `highest_id` is then not called.
+async fn remaining_ranges<F, Fut, E>(
+    first_page: &[IgdbGame],
+    limit: Limit,
+    highest_id: F,
+) -> Result<Vec<IdRange>, E>
+where
+    F: FnOnce() -> Fut,
+    Fut: Future<Output = Result<Option<u32>, E>>,
+{
+    match first_page.last() {
+        Some(last) if first_page.len() >= usize::from(limit.get()) => {
+            let after = last.id.0.get();
+            let highest = highest_id().await?.unwrap_or(after);
+            Ok(split_ids(after, highest, GAME_ID_RANGES))
+        }
+        _ => Ok(Vec::new()),
+    }
+}
+
+fn next_range(ranges: &Mutex<VecDeque<IdRange>>) -> Option<IdRange> {
+    ranges
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .pop_front()
+}
+
+/// Sends every page of games in `range` to `tx`, paging by the last seen id so that
+/// games removed during the sync don't shift later pages. `fetch_page` must return
+/// the first games in the given range, sorted by id.
+///
+/// Stops early, without an error, if the receiver is gone.
+async fn send_game_pages<F, Fut, E>(
+    mut range: IdRange,
+    limit: Limit,
+    mut fetch_page: F,
+    tx: &mpsc::Sender<Vec<IgdbGame>>,
+) -> Result<(), E>
+where
+    F: FnMut(IdRange) -> Fut,
+    Fut: Future<Output = Result<Vec<IgdbGame>, E>>,
+{
+    loop {
+        let page = fetch_page(range).await?;
+        let is_full = page.len() >= usize::from(limit.get());
+        let last_id = page.last().map(|game| game.id.0.get());
+        if tx.send(page).await.is_err() {
+            return Ok(());
+        }
+        match last_id {
+            Some(id) if is_full => range.after = id,
+            _ => return Ok(()),
+        }
+    }
+}
+
+/// Builds the query for the first page of games to sync within `range`.
+fn games_page_query(
+    since: Option<DateTime<Utc>>,
+    now: DateTime<Utc>,
+    range: IdRange,
+    limit: Limit,
+) -> QueryBuilder<IgdbGame> {
+    let mut filter = games_filter(since, now).and(Condition::gt(&GameFields::Id, range.after));
+    if let Some(up_to) = range.up_to {
+        filter = filter.and(Condition::lte(&GameFields::Id, up_to));
+    }
+    game_query()
+        .filter(&filter)
+        .sort_asc(&GameFields::Id)
+        .limit(limit)
+}
+
+/// Builds the query for the game to sync with the highest id.
+fn highest_game_query(since: Option<DateTime<Utc>>, now: DateTime<Utc>) -> QueryBuilder<IgdbGame> {
+    game_query()
+        .filter(&games_filter(since, now))
+        .sort_desc(&GameFields::Id)
+        .limit(Limit::MIN)
 }
 
 /// A game query requesting every field the sync stores.
@@ -499,6 +612,165 @@ mod tests {
                 " & version_parent = null"
             )
         );
+    }
+
+    fn range(after: u32, up_to: Option<u32>) -> IdRange {
+        IdRange { after, up_to }
+    }
+
+    fn igdb_game(id: u32) -> IgdbGame {
+        serde_json::from_value(serde_json::json!({ "id": id })).unwrap()
+    }
+
+    const PAGE_OF_TWO: Limit = Limit::new(2).unwrap();
+
+    /// The games IGDB would return for `range`: the first of `ids` in it.
+    fn page_of(ids: &[u32], range: IdRange) -> Vec<IgdbGame> {
+        ids.iter()
+            .copied()
+            .filter(|&id| id > range.after && range.up_to.is_none_or(|up_to| id <= up_to))
+            .take(usize::from(PAGE_OF_TWO.get()))
+            .map(igdb_game)
+            .collect()
+    }
+
+    /// Pages through `range` of `ids`, removing `removed` after the first request.
+    /// Returns the ids received and the number of requests made.
+    async fn page_through(
+        mut ids: Vec<u32>,
+        range: IdRange,
+        removed: Option<u32>,
+    ) -> (Vec<u32>, usize) {
+        let (tx, mut rx) = mpsc::channel(100);
+        let mut requests = 0;
+        send_game_pages(
+            range,
+            PAGE_OF_TWO,
+            |range| {
+                let page = page_of(&ids, range);
+                requests += 1;
+                ids.retain(|&id| Some(id) != removed);
+                async move { Ok::<_, &str>(page) }
+            },
+            &tx,
+        )
+        .await
+        .unwrap();
+        drop(tx);
+
+        let mut received = Vec::new();
+        while let Some(page) = rx.recv().await {
+            received.extend(page.iter().map(|game| game.id.0.get()));
+        }
+        (received, requests)
+    }
+
+    #[tokio::test]
+    async fn removing_a_fetched_game_does_not_skip_a_later_one() {
+        let (received, _) = page_through(vec![1, 3, 5, 7, 9], IdRange::ALL, Some(1)).await;
+        assert_eq!(received, [1, 3, 5, 7, 9]);
+    }
+
+    #[tokio::test]
+    async fn game_pages_stay_within_their_range() {
+        let (received, requests) = page_through(vec![1, 3, 5, 7, 9], range(1, Some(7)), None).await;
+        assert_eq!(received, [3, 5, 7]);
+        assert_eq!(requests, 2);
+    }
+
+    #[tokio::test]
+    async fn full_last_page_needs_one_more_request() {
+        let (received, requests) = page_through(vec![1, 3], IdRange::ALL, None).await;
+        assert_eq!(received, [1, 3]);
+        assert_eq!(requests, 2);
+    }
+
+    #[tokio::test]
+    async fn empty_range_needs_one_request() {
+        let (received, requests) = page_through(vec![1, 9], range(1, Some(8)), None).await;
+        assert_eq!(received, [] as [u32; 0]);
+        assert_eq!(requests, 1);
+    }
+
+    #[tokio::test]
+    async fn failed_game_page_is_an_error() {
+        let (tx, _rx) = mpsc::channel(1);
+        let result = send_game_pages(
+            IdRange::ALL,
+            PAGE_OF_TWO,
+            |_| async { Err("unavailable") },
+            &tx,
+        )
+        .await;
+        assert_eq!(result, Err("unavailable"));
+    }
+
+    #[test]
+    fn split_ranges_are_adjacent_and_the_last_is_open() {
+        let ranges = split_ids(10, 110, NonZeroU32::new(3).unwrap());
+        assert_eq!(
+            ranges,
+            [range(10, Some(43)), range(43, Some(76)), range(76, None)]
+        );
+    }
+
+    #[test]
+    fn narrow_id_span_gets_fewer_ranges() {
+        let parts = NonZeroU32::new(16).unwrap();
+        assert_eq!(
+            split_ids(10, 12, parts),
+            [range(10, Some(11)), range(11, None)]
+        );
+        assert_eq!(split_ids(10, 10, parts), [range(10, None)]);
+        // The highest id can drop below the first page if games are removed.
+        assert_eq!(split_ids(10, 5, parts), [range(10, None)]);
+    }
+
+    #[tokio::test]
+    async fn short_first_page_has_nothing_left_to_fetch() {
+        for first_page in [Vec::new(), vec![igdb_game(4)]] {
+            let ranges = remaining_ranges(&first_page, PAGE_OF_TWO, || async {
+                Err::<Option<u32>, _>("must not be requested")
+            })
+            .await;
+            assert_eq!(ranges, Ok(Vec::new()));
+        }
+    }
+
+    #[tokio::test]
+    async fn full_first_page_is_followed_by_every_other_game_once() {
+        let ids: Vec<u32> = (1..=200).filter(|id| id % 3 != 0).collect();
+        let first_page = page_of(&ids, IdRange::ALL);
+        let highest = ids.last().copied();
+
+        let ranges = remaining_ranges(&first_page, PAGE_OF_TWO, || async move {
+            Ok::<_, &str>(highest)
+        })
+        .await
+        .unwrap();
+
+        assert_eq!(ranges.len(), 16);
+        let mut received: Vec<u32> = first_page.iter().map(|game| game.id.0.get()).collect();
+        for range in ranges {
+            received.extend(page_through(ids.clone(), range, None).await.0);
+        }
+        assert_eq!(received, ids);
+    }
+
+    #[test]
+    fn game_page_query_bounds_ids_around_the_sync_filter() {
+        let query = games_page_query(
+            Some(timestamp(1000)),
+            timestamp(2000),
+            range(5, Some(10)),
+            Limit::MAX,
+        )
+        .build();
+        assert!(query.contains(concat!(
+            "(updated_at > 1000 | first_release_date >= 1000)",
+            " & id > 5 & id <= 10"
+        )));
+        assert!(!query.contains("offset"));
     }
 
     fn primitive(id: u32, game_id: Option<u32>, value: Option<f64>) -> PopularityPrimitive {
