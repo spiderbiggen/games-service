@@ -18,10 +18,6 @@ pub enum BuilderError {
 pub enum Error {
     #[error("Request failed: {0}")]
     Request(#[from] reqwest::Error),
-    #[error("Failed to parse response: {0}")]
-    DeserializeJson(#[from] serde_json::Error),
-    #[error("Failed to parse url: {0}")]
-    Url(#[from] url::ParseError),
 }
 
 impl Error {
@@ -33,9 +29,7 @@ impl Error {
     /// aren't the expected JSON.
     #[must_use]
     pub fn is_temporary(&self) -> bool {
-        let Self::Request(error) = self else {
-            return false;
-        };
+        let Self::Request(error) = self;
         match error.status() {
             Some(status) => status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error(),
             None => {

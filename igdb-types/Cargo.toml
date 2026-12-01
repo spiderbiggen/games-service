@@ -8,7 +8,6 @@ igdb-core = { path = "../igdb-core" }
 igdb-field-derive = { path = "../igdb-field-derive" }
 
 chrono.workspace = true
-rustc-hash.workspace = true
 serde.workspace = true
 url.workspace = true
 uuid.workspace = true

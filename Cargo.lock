@@ -1178,7 +1178,6 @@ dependencies = [
  "chrono",
  "igdb-core",
  "igdb-field-derive",
- "rustc-hash",
  "serde",
  "url",
  "uuid",
