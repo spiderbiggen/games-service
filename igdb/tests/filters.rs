@@ -15,7 +15,7 @@ async fn games(filter: Filter<Game>) -> Vec<Game> {
         ])
         .filter(&filter)
         .limit(Limit::new(50).unwrap());
-    common::setup().games(Some(&builder)).await.unwrap()
+    common::setup().query(&builder).await.unwrap()
 }
 
 /// Checks that `filter` finds games, and that each of their names passes `check`.

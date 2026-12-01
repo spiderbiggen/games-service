@@ -1,6 +1,6 @@
 use chrono::serde::ts_seconds_option::deserialize as ts_seconds_option;
 use chrono::{DateTime, Utc};
-use igdb_core::{FieldType, Operand, QueryFields, kind};
+use igdb_core::{Endpoint, FieldType, Operand, QueryFields, kind};
 use igdb_field_derive::FieldNames;
 use serde::{Deserialize, Serialize};
 use std::fmt::Debug;
@@ -321,6 +321,10 @@ impl QueryFields for Game {
     }
 }
 
+impl Endpoint for Game {
+    const PATH: &'static str = "games";
+}
+
 impl Debug for Game {
     #[allow(clippy::too_many_lines)]
     fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -513,6 +517,10 @@ impl QueryFields for Genre {
     }
 }
 
+impl Endpoint for Genre {
+    const PATH: &'static str = "genres";
+}
+
 impl Debug for Genre {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut dbg = f.debug_struct("Genre");
@@ -543,6 +551,10 @@ impl QueryFields for Platform {
         static FIELDS: &[PlatformFields] = &[PlatformFields::Name, PlatformFields::Checksum];
         FIELDS
     }
+}
+
+impl Endpoint for Platform {
+    const PATH: &'static str = "platforms";
 }
 
 impl Debug for Platform {
@@ -593,6 +605,10 @@ impl QueryFields for PopularityPrimitive {
     }
 }
 
+impl Endpoint for PopularityPrimitive {
+    const PATH: &'static str = "popularity_primitives";
+}
+
 impl Debug for PopularityPrimitive {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut dbg = f.debug_struct("PopularityPrimitive");
@@ -637,6 +653,10 @@ impl QueryFields for GameType {
         ];
         FIELDS
     }
+}
+
+impl Endpoint for GameType {
+    const PATH: &'static str = "game_types";
 }
 
 impl Debug for GameType {

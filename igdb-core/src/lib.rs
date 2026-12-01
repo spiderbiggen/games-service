@@ -9,10 +9,16 @@ pub trait AsStr {
 }
 
 pub trait QueryFields {
-    type Field: AsStr;
+    type Field: AsStr + 'static;
 
     #[must_use]
     fn core_fields() -> &'static [Self::Field];
+}
+
+/// A model that has an endpoint of its own in the API.
+pub trait Endpoint: QueryFields {
+    /// The endpoint's name, which is its path after the API address.
+    const PATH: &'static str;
 }
 
 /// Appends `text` to `query` as a quoted Apicalypse string. Backslashes and double

@@ -26,7 +26,7 @@ async fn main() {
 
     let limit = Limit::MAX;
     let mut offset: u32 = 0;
-    let mut builder = QueryBuilder::new()
+    let mut builder = QueryBuilder::<GameType>::new()
         .fields(GameType::core_fields())
         .sort_asc(&GameTypeFields::Id)
         .limit(limit);
@@ -39,7 +39,7 @@ async fn main() {
     let mut interval = start;
     eprintln!("fetching game_types...");
     loop {
-        let games = igdb.game_types(Some(&builder)).await.unwrap();
+        let games = igdb.query(&builder).await.unwrap();
         let received = games.len();
         eprintln!("received {received} game_types in {:?}", interval.elapsed());
         interval = Instant::now();
