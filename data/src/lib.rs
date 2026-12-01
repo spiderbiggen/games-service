@@ -281,6 +281,10 @@ pub enum SortField {
     #[default]
     FirstReleaseDate,
     TotalRating,
+    /// Most popular first, games without popularity data last. With a name filter,
+    /// exact matches come first, then games with popularity data, then other prefix
+    /// matches, then the rest.
+    Popularity,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -295,13 +299,33 @@ pub struct ListGamesQuery {
     pub limit: u32,
     pub offset: u32,
     pub kind: Option<u32>,
+    /// Case-insensitive substring of the name, matched literally.
     pub name: Option<String>,
+    /// `Some(true)` keeps only multiplayer games. `Some(false)` keeps the rest,
+    /// including games without game modes.
+    pub multiplayer: Option<bool>,
     pub genre_id: Option<u32>,
     pub platform_id: Option<u32>,
     pub sort_by: SortField,
     pub sort_order: SortOrder,
 }
 
+/// IGDB's "Erotic" theme.
+const EROTIC_THEME_ID: i32 = 42;
+
+/// IGDB's Multiplayer, Co-operative, Massively Multiplayer Online and Battle
+/// Royale game modes.
+const MULTIPLAYER_GAME_MODE_IDS: [i32; 4] = [2, 3, 5, 6];
+
+/// Escapes the characters that have a special meaning in a `LIKE` pattern.
+fn escape_like(value: &str) -> String {
+    value
+        .replace('\\', r"\\")
+        .replace('%', r"\%")
+        .replace('_', r"\_")
+}
+
+/// Lists the games matching the filters. Games with the erotic theme are never listed.
 pub async fn list_games(pool: &PgPool, query: ListGamesQuery) -> Result<Vec<Game>> {
     let rows: Vec<GameRow> = list_games_query(&query)
         .build_query_as()
@@ -325,14 +349,20 @@ fn list_games_query(query: &ListGamesQuery) -> QueryBuilder<Postgres> {
          g.total_rating_count, g.created_at, g.updated_at \
          FROM games g",
     );
+    if query.sort_by == SortField::Popularity {
+        sql.push(" LEFT JOIN game_popularity p ON p.game_id = g.id");
+    }
 
-    sql.push(" WHERE TRUE");
+    sql.push(" WHERE NOT (")
+        .push_bind(EROTIC_THEME_ID)
+        .push(" = ANY(g.theme_ids))");
     if let Some(kind) = query.kind {
         sql.push(" AND g.kind = ").push_bind(kind as i32);
     }
     if let Some(name) = &query.name {
         sql.push(" AND g.name ILIKE ")
-            .push_bind(format!("%{name}%"));
+            .push_bind(format!("%{}%", escape_like(name)))
+            .push(r" ESCAPE '\'");
     }
     if let Some(genre_id) = query.genre_id {
         sql.push(" AND ")
@@ -343,6 +373,12 @@ fn list_games_query(query: &ListGamesQuery) -> QueryBuilder<Postgres> {
         sql.push(" AND ")
             .push_bind(platform_id as i32)
             .push(" = ANY(g.platform_ids)");
+    }
+    if let Some(multiplayer) = query.multiplayer {
+        sql.push(" AND (g.game_mode_ids && ")
+            .push_bind(MULTIPLAYER_GAME_MODE_IDS)
+            .push(") = ")
+            .push_bind(multiplayer);
     }
 
     sql.push(" ORDER BY ");
@@ -356,6 +392,18 @@ fn list_games_query(query: &ListGamesQuery) -> QueryBuilder<Postgres> {
         (SortField::TotalRating, _) => {
             sql.push("g.total_rating DESC NULLS LAST");
         }
+        (SortField::Popularity, _) => {
+            if let Some(name) = &query.name {
+                // These compare the name as typed, not the pattern.
+                sql.push("CASE WHEN lower(g.name) = lower(")
+                    .push_bind(name.as_str())
+                    .push(") THEN 0 WHEN p.popularity IS NOT NULL THEN 1")
+                    .push(" WHEN starts_with(lower(g.name), lower(")
+                    .push_bind(name.as_str())
+                    .push(")) THEN 2 ELSE 3 END, ");
+            }
+            sql.push("p.popularity DESC NULLS LAST, g.total_rating_count DESC NULLS LAST, g.id");
+        }
     }
 
     sql.push(" LIMIT ")
@@ -363,4 +411,27 @@ fn list_games_query(query: &ListGamesQuery) -> QueryBuilder<Postgres> {
         .push(" OFFSET ")
         .push_bind(i64::from(query.offset));
     sql
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn like_wildcards_are_escaped() {
+        assert_eq!(escape_like("100%"), r"100\%");
+        assert_eq!(escape_like("a_b"), r"a\_b");
+    }
+
+    #[test]
+    fn escape_character_is_escaped_once() {
+        assert_eq!(escape_like(r"a\b"), r"a\\b");
+        assert_eq!(escape_like(r"\%_"), r"\\\%\_");
+    }
+
+    #[test]
+    fn ordinary_names_are_unchanged() {
+        assert_eq!(escape_like(""), "");
+        assert_eq!(escape_like("Baldur's Gate III: é"), "Baldur's Gate III: é");
+    }
 }

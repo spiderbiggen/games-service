@@ -29,6 +29,7 @@ const MAX_LIMIT: u32 = 500;
 enum SortByParam {
     FirstReleaseDate,
     TotalRating,
+    Popularity,
 }
 
 #[derive(Debug, Deserialize)]
@@ -46,10 +47,37 @@ pub struct ListGamesParams {
     offset: u32,
     kind: Option<u32>,
     name: Option<String>,
+    multiplayer: Option<bool>,
     genre_id: Option<u32>,
     platform_id: Option<u32>,
     sort_by: Option<SortByParam>,
     order: Option<OrderParam>,
+}
+
+impl From<ListGamesParams> for ListGamesQuery {
+    fn from(params: ListGamesParams) -> Self {
+        let sort_by = match params.sort_by {
+            Some(SortByParam::TotalRating) => SortField::TotalRating,
+            Some(SortByParam::Popularity) => SortField::Popularity,
+            Some(SortByParam::FirstReleaseDate) | None => SortField::FirstReleaseDate,
+        };
+        let sort_order = match params.order {
+            Some(OrderParam::Asc) => SortOrder::Asc,
+            Some(OrderParam::Desc) | None => SortOrder::Desc,
+        };
+
+        ListGamesQuery {
+            limit: params.limit.min(MAX_LIMIT),
+            offset: params.offset,
+            kind: params.kind,
+            name: params.name,
+            multiplayer: params.multiplayer,
+            genre_id: params.genre_id,
+            platform_id: params.platform_id,
+            sort_by,
+            sort_order,
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -62,38 +90,20 @@ pub struct ListGamesParams {
 /// - `limit` (default 20, max 500)
 /// - `offset` (default 0)
 /// - `kind` — filter by game type ID (0=Main, 1=DLC, 4=Standalone Expansion, 8=Remake, 9=Remaster)
-/// - `name` — case-insensitive substring search on game name
-/// - `sort_by` — `first_release_date` (default) or `total_rating`
-/// - `order` — `desc` (default) or `asc`
+/// - `name` — case-insensitive substring search on game name, matched literally
+/// - `multiplayer` — `true` for multiplayer games only, `false` for all other games
+/// - `sort_by` — `first_release_date` (default), `total_rating` or `popularity`
+/// - `order` — `desc` (default) or `asc`; only applies to `first_release_date`
+///
+/// Games with the erotic theme are never listed.
 ///
 /// To retrieve the top N games by popularity:
-/// `GET /games?sort_by=total_rating&order=desc&limit=N`
+/// `GET /games?sort_by=popularity&limit=N`
 async fn list_games(
     State(state): State<Arc<AppState>>,
     Query(params): Query<ListGamesParams>,
 ) -> impl IntoResponse {
-    let limit = params.limit.min(MAX_LIMIT);
-    let sort_by = match params.sort_by {
-        Some(SortByParam::TotalRating) => SortField::TotalRating,
-        _ => SortField::FirstReleaseDate,
-    };
-    let sort_order = match params.order {
-        Some(OrderParam::Asc) => SortOrder::Asc,
-        _ => SortOrder::Desc,
-    };
-
-    let query = ListGamesQuery {
-        limit,
-        offset: params.offset,
-        kind: params.kind,
-        name: params.name,
-        genre_id: params.genre_id,
-        platform_id: params.platform_id,
-        sort_by,
-        sort_order,
-    };
-
-    match data::list_games(&state.pool, query).await {
+    match data::list_games(&state.pool, params.into()).await {
         Ok(games) => Json(serde_json::json!({ "games": games })).into_response(),
         Err(e) => {
             tracing::error!("list_games failed: {e}");
@@ -111,5 +121,75 @@ async fn get_game(State(state): State<Arc<AppState>>, Path(id): Path<u32>) -> im
             tracing::error!("get_game({id}) failed: {e}");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::Uri;
+
+    fn parse(query: &str) -> Option<ListGamesQuery> {
+        let uri: Uri = format!("/games?{query}").parse().unwrap();
+        Query::<ListGamesParams>::try_from_uri(&uri)
+            .ok()
+            .map(|Query(params)| params.into())
+    }
+
+    #[test]
+    fn defaults_apply_without_parameters() {
+        let query = parse("").unwrap();
+        assert_eq!(query.limit, 20);
+        assert_eq!(query.multiplayer, None);
+        assert_eq!(query.sort_by, SortField::FirstReleaseDate);
+        assert_eq!(query.sort_order, SortOrder::Desc);
+    }
+
+    #[test]
+    fn every_sort_is_mapped() {
+        for (param, expected) in [
+            ("first_release_date", SortField::FirstReleaseDate),
+            ("total_rating", SortField::TotalRating),
+            ("popularity", SortField::Popularity),
+        ] {
+            assert_eq!(
+                parse(&format!("sort_by={param}")).unwrap().sort_by,
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn multiplayer_accepts_true_and_false() {
+        assert_eq!(parse("multiplayer=true").unwrap().multiplayer, Some(true));
+        assert_eq!(parse("multiplayer=false").unwrap().multiplayer, Some(false));
+    }
+
+    #[test]
+    fn invalid_values_are_rejected() {
+        for query in [
+            "multiplayer=1",
+            "multiplayer=yes",
+            "multiplayer=",
+            "sort_by=popular",
+        ] {
+            assert!(parse(query).is_none(), "{query}");
+        }
+    }
+
+    #[test]
+    fn bot_requests_are_understood() {
+        let popular = parse("sort_by=popularity&multiplayer=true&limit=100").unwrap();
+        assert_eq!(popular.limit, 100);
+        assert_eq!(popular.multiplayer, Some(true));
+
+        let search = parse("name=100%25_a&sort_by=popularity&limit=25").unwrap();
+        assert_eq!(search.name.as_deref(), Some("100%_a"));
+        assert_eq!(search.sort_by, SortField::Popularity);
+    }
+
+    #[test]
+    fn limit_is_capped() {
+        assert_eq!(parse("limit=501").unwrap().limit, MAX_LIMIT);
     }
 }

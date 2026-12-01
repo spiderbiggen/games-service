@@ -19,13 +19,35 @@ Syncs game data from [IGDB](https://www.igdb.com/) into PostgreSQL and serves it
 | `limit`       | `20`                 | Page size; values above 500 are capped at 500           |
 | `offset`      | `0`                  | Number of games to skip                                 |
 | `kind`        |                      | Game type id (see [Syncing](#syncing))                  |
-| `name`        |                      | Case-insensitive substring of the name                  |
+| `name`        |                      | Case-insensitive substring of the name; `%` and `_` are matched literally |
+| `multiplayer` |                      | `true` or `false`, see [Filtering](#filtering)          |
 | `genre_id`    |                      | IGDB genre id                                           |
 | `platform_id` |                      | IGDB platform id                                        |
-| `sort_by`     | `first_release_date` | `first_release_date` or `total_rating`                  |
+| `sort_by`     | `first_release_date` | `first_release_date`, `total_rating` or `popularity`    |
 | `order`       | `desc`               | `asc` or `desc`; only applies to `first_release_date`   |
 
 Sorting by `total_rating` is always highest first, with unrated games last. For example, `GET /games?sort_by=total_rating&limit=10` returns the 10 highest-rated games.
+
+#### Sorting by popularity
+
+Popularity is IGDB's [PopScore](https://api-docs.igdb.com/#popularity-primitive) "Playing" value: additions to IGDB users' "Playing" lists. IGDB updates PopScore every 24 hours. The value only orders the results and is not part of the response.
+
+`sort_by=popularity` is always most popular first, with games without a value last. Ties, including all games without a value, are ordered by rating count (highest first) and then id, so pages are stable until the data changes.
+
+With a `name`, the order is:
+
+1. Games whose name equals `name`, ignoring case
+2. Other matches with a popularity value, most popular first, wherever the name matches
+3. Other matches without a value whose name starts with `name`
+4. The remaining matches
+
+For example, `GET /games?sort_by=popularity&multiplayer=true&limit=100` returns the 100 most popular multiplayer games, and `GET /games?name=mine&sort_by=popularity&limit=25` suits search as you type.
+
+#### Filtering
+
+`multiplayer=true` keeps games with at least one of the IGDB game modes Multiplayer, Co-operative, Massively Multiplayer Online or Battle Royale. Split screen on its own does not count. `multiplayer=false` returns all other games, including those for which IGDB lists no game modes, so it doesn't guarantee that a game is single player.
+
+`GET /games` never lists games with IGDB's "Erotic" theme. This relies on IGDB's tagging, so untagged adult games are listed. `GET /games/{id}` and the webhook treat these games like any other.
 
 The games are returned in a `games` array. `GET /games/{id}` returns a single game object.
 
@@ -73,7 +95,12 @@ The service syncs in the background on startup, and again `SYNC_INTERVAL_HOURS` 
 
 ### Upgrading to popularity data
 
-The migration that adds popularity, game modes and themes makes the next sync fetch all games again, to fill in the modes and themes of stored games. It is retried until a run succeeds. Stored games that no longer pass the filters below are not fetched again, so they get no modes or themes.
+The migration that adds popularity, game modes and themes makes the next sync fetch all games again, to fill in the modes and themes of stored games. It is retried until a run succeeds. Until it finishes:
+
+- `multiplayer=true` misses games that haven't been fetched yet, and `multiplayer=false` includes them.
+- Adult games that haven't been fetched yet are still listed.
+
+Don't cache `multiplayer` results from before the first `sync completed successfully` log line. Stored games that no longer pass the filters below are not fetched again: they never match `multiplayer=true`, and adult games among them stay listed.
 
 Stop the old version before starting the new one. Otherwise, a sync it still has running can cancel the full resync.
 
