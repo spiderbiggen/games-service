@@ -89,7 +89,7 @@ Needs PostgreSQL, and a client ID and secret from an [IGDB / Twitch developer ac
 cargo run
 ```
 
-sqlx checks queries at compile time. If `DATABASE_URL` is set, including through `.env`, it checks against that database, which needs the migrations applied. To build against the offline cache in the repository instead, set `SQLX_OFFLINE=true`.
+sqlx checks queries at compile time, except the game list query, which is built at runtime and covered by the [database tests](#database-tests). If `DATABASE_URL` is set, including through `.env`, it checks against that database, which needs the migrations applied. To build against the offline cache in the repository instead, set `SQLX_OFFLINE=true`.
 
 After changing a query or migration, refresh the cache and commit it. Run `cargo sqlx prepare` in `data/`, with `DATABASE_URL` pointing at a database that has the migrations applied and a `sqlx-cli` version that matches the `sqlx` dependency. It writes the cache to `data/.sqlx/`.
 

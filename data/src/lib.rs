@@ -5,6 +5,7 @@ use domain::{Game, GameId, GameType, GameTypeId, Genre, Platform};
 pub use sqlx::PgPool;
 pub use sqlx::postgres::PgPoolOptions;
 use sqlx::postgres::PgQueryResult;
+use sqlx::{Postgres, QueryBuilder};
 use std::num::NonZeroU32;
 
 #[derive(Debug, thiserror::Error)]
@@ -254,60 +255,64 @@ pub struct ListGamesQuery {
 }
 
 pub async fn list_games(pool: &PgPool, query: ListGamesQuery) -> Result<Vec<Game>> {
-    let kind = query.kind.map(|k| k as i32);
-    let name = query.name.as_deref();
-    let genre_id = query.genre_id.map(|g| g as i32);
-    let platform_id = query.platform_id.map(|p| p as i32);
-    let limit = i64::from(query.limit);
-    let offset = i64::from(query.offset);
-
-    let rows: Vec<GameRow> = match (query.sort_by, query.sort_order) {
-        (SortField::FirstReleaseDate, SortOrder::Asc) => {
-            sqlx::query_file_as!(
-                GameRow,
-                "queries/list_games_first_release_date_asc.sql",
-                kind,
-                name,
-                genre_id,
-                platform_id,
-                limit,
-                offset
-            )
-            .fetch_all(pool)
-            .await?
-        }
-        (SortField::FirstReleaseDate, SortOrder::Desc) => {
-            sqlx::query_file_as!(
-                GameRow,
-                "queries/list_games_first_release_date_desc.sql",
-                kind,
-                name,
-                genre_id,
-                platform_id,
-                limit,
-                offset
-            )
-            .fetch_all(pool)
-            .await?
-        }
-        (SortField::TotalRating, _) => {
-            sqlx::query_file_as!(
-                GameRow,
-                "queries/list_games_total_rating_desc.sql",
-                kind,
-                name,
-                genre_id,
-                platform_id,
-                limit,
-                offset
-            )
-            .fetch_all(pool)
-            .await?
-        }
-    };
+    let rows: Vec<GameRow> = list_games_query(&query)
+        .build_query_as()
+        .fetch_all(pool)
+        .await?;
 
     Ok(rows
         .into_iter()
         .filter_map(|r| Game::try_from(r).ok())
         .collect())
+}
+
+/// Builds the query behind [`list_games`], with only the filters in use.
+///
+/// It isn't checked at compile time, so the database tests run every sort and
+/// filter. Only fixed text may be pushed as SQL: bind every value.
+fn list_games_query(query: &ListGamesQuery) -> QueryBuilder<Postgres> {
+    let mut sql = QueryBuilder::new(
+        "SELECT g.id, g.kind, g.slug, g.name, g.summary, g.cover_image_id, g.genre_ids, \
+         g.platform_ids, g.first_release_date, g.total_rating, \
+         g.total_rating_count, g.created_at, g.updated_at \
+         FROM games g",
+    );
+
+    sql.push(" WHERE TRUE");
+    if let Some(kind) = query.kind {
+        sql.push(" AND g.kind = ").push_bind(kind as i32);
+    }
+    if let Some(name) = &query.name {
+        sql.push(" AND g.name ILIKE ")
+            .push_bind(format!("%{name}%"));
+    }
+    if let Some(genre_id) = query.genre_id {
+        sql.push(" AND ")
+            .push_bind(genre_id as i32)
+            .push(" = ANY(g.genre_ids)");
+    }
+    if let Some(platform_id) = query.platform_id {
+        sql.push(" AND ")
+            .push_bind(platform_id as i32)
+            .push(" = ANY(g.platform_ids)");
+    }
+
+    sql.push(" ORDER BY ");
+    match (query.sort_by, query.sort_order) {
+        (SortField::FirstReleaseDate, SortOrder::Asc) => {
+            sql.push("g.first_release_date ASC");
+        }
+        (SortField::FirstReleaseDate, SortOrder::Desc) => {
+            sql.push("g.first_release_date DESC");
+        }
+        (SortField::TotalRating, _) => {
+            sql.push("g.total_rating DESC NULLS LAST");
+        }
+    }
+
+    sql.push(" LIMIT ")
+        .push_bind(i64::from(query.limit))
+        .push(" OFFSET ")
+        .push_bind(i64::from(query.offset));
+    sql
 }

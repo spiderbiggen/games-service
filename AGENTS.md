@@ -68,11 +68,11 @@ Polling cannot detect deletions. They only arrive through `POST /webhooks/igdb/g
 
 ## Database
 
-- The `data` crate uses compile-time checked sqlx macros (`query!`, `query_as!`, `query_file_as!`). If `DATABASE_URL` is set, including through `.env`, they check against that live database unless `SQLX_OFFLINE=true`. Set it to build without a database.
+- The `data` crate uses compile-time checked sqlx macros (`query!`, `query_as!`, `query_scalar!`) for every query except `list_games` (see below). If `DATABASE_URL` is set, including through `.env`, they check against that live database unless `SQLX_OFFLINE=true`. Set it to build without a database.
 - Migrations are in `data/migrations/` and run on startup. Never edit an existing migration; add a new one.
 - After changing a query or migration, refresh the offline cache by running `cargo sqlx prepare` in `data/` against a migrated database (`DATABASE_URL` set), using a sqlx-cli version that matches the `sqlx` dependency, and commit the changes. The only cache is `data/.sqlx/`, in the one crate with compile-time checked queries. Don't add a root `.sqlx/` (`cargo sqlx prepare --workspace` writes one).
-- `list_games` uses one static SQL file per sort variant in `data/queries/`. Optional filters are written as `($n ... OR $n IS NULL)`. A new filter must be added to every file, and a new sort needs a new file and a match arm. `total_rating` only has a descending file, so `order` is ignored for that sort. The route's defaults are `first_release_date` and `desc`.
-- Adding a game column touches a new migration, `domain::Game`, `GameRow` and its `TryFrom`, `upsert_game`, `get_game`, the list query files, `src/convert.rs`, the IGDB field list in `src/sync.rs` (written out twice, in `sync_games` and `sync_single_game`) and the query cache.
+- `list_games` builds its query at runtime with `QueryBuilder` (`list_games_query` in `data/src/lib.rs`), so sqlx does not check it. Push only fixed text as SQL and bind every value. A filter is only added when it is used. A new filter or sort needs database tests in `data/tests/database.rs`, including in the test that runs every sort with every filter. `total_rating` only sorts descending, so `order` is ignored for that sort. The route's defaults are `first_release_date` and `desc`.
+- Adding a game column touches a new migration, `domain::Game`, `GameRow` and its `TryFrom`, `upsert_game`, `get_game`, the column list in `list_games_query`, `src/convert.rs`, the IGDB field list in `src/sync.rs` (written out twice, in `sync_games` and `sync_single_game`) the fixture in `data/tests/database.rs` and the query cache.
 - `.env` is for local use. Never print, hard-code or commit its values.
 
 ## Git

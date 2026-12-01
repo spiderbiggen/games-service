@@ -204,3 +204,38 @@ async fn filters_apply_alone_and_together(pool: PgPool) {
     };
     assert_eq!(list_ids(&pool, all).await, [1]);
 }
+
+/// The query is built at runtime, so this is what shows that every variant is valid.
+#[sqlx::test]
+#[ignore = "needs PostgreSQL"]
+async fn every_sort_runs_with_no_filters_and_with_all_of_them(pool: PgPool) {
+    insert(
+        &pool,
+        &[Game {
+            genre_ids: vec![4],
+            platform_ids: vec![6],
+            ..game(1, "Portal")
+        }],
+    )
+    .await;
+    let all_filters = ListGamesQuery {
+        kind: Some(0),
+        name: Some("port".to_owned()),
+        genre_id: Some(4),
+        platform_id: Some(6),
+        ..first_page()
+    };
+
+    for filters in [first_page(), all_filters] {
+        for sort_by in [SortField::FirstReleaseDate, SortField::TotalRating] {
+            for sort_order in [SortOrder::Desc, SortOrder::Asc] {
+                let query = ListGamesQuery {
+                    sort_by,
+                    sort_order,
+                    ..filters.clone()
+                };
+                assert_eq!(list_ids(&pool, query.clone()).await, [1], "{query:?}");
+            }
+        }
+    }
+}
