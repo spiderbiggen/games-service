@@ -25,6 +25,18 @@ pub const IGDB_RATE_LIMIT: Quota =
 
 const TOKEN_URL: &str = "https://id.twitch.tv/oauth2/token";
 
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Limit for a whole request, from connecting until the response body is read.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Starts building an HTTP client whose requests can't wait forever.
+fn client_builder(connect_timeout: Duration, request_timeout: Duration) -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
+        .connect_timeout(connect_timeout)
+        .timeout(request_timeout)
+}
+
 #[derive(Debug, Deserialize)]
 struct AccessTokenResponse {
     access_token: Box<str>,
@@ -79,7 +91,7 @@ impl<'config> Igdb<'config> {
     ) -> Result<Self, BuilderError> {
         let mut header_map = reqwest::header::HeaderMap::with_capacity(1);
         header_map.insert("Client-ID", client_id.parse()?);
-        let client = reqwest::Client::builder()
+        let client = client_builder(CONNECT_TIMEOUT, REQUEST_TIMEOUT)
             .default_headers(header_map)
             .build()?;
 
@@ -119,7 +131,6 @@ impl<'config> Igdb<'config> {
         body: Option<String>,
     ) -> Result<reqwest::Response, Error> {
         let access_token = self.ensure_authenticated().await?;
-        // TODO this should probably have a timeout
         self.governor.until_ready().await;
 
         let mut request = self.client.request(method, url).bearer_auth(access_token);
@@ -471,7 +482,7 @@ impl<Q: QueryFields> QueryBuilder<Q> {
 mod tests {
     use super::*;
     use igdb_types::GameFields;
-    use std::io::{BufRead, BufReader, Read, Write};
+    use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
     use std::thread::JoinHandle;
 
@@ -488,33 +499,53 @@ mod tests {
         let server = std::thread::spawn(move || {
             let (stream, _) = listener.accept().unwrap();
             let mut reader = BufReader::new(stream);
-            let mut request_line = String::new();
-            reader.read_line(&mut request_line).unwrap();
-            let mut length = 0;
-            loop {
-                let mut header = String::new();
-                reader.read_line(&mut header).unwrap();
-                if header == "\r\n" {
-                    break;
-                }
-                if let Some(value) = header.to_ascii_lowercase().strip_prefix("content-length:") {
-                    length = value.trim().parse().unwrap();
-                }
-            }
-            let mut received = vec![0; length];
-            reader.read_exact(&mut received).unwrap();
+            let request = read_request(&mut reader);
             write!(
                 reader.get_mut(),
                 "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
             )
             .unwrap();
-            (
-                request_line.trim_end().to_owned(),
-                String::from_utf8(received).unwrap(),
-            )
+            request
         });
         (url, server)
+    }
+
+    /// Reads one request and returns its request line and body.
+    fn read_request(reader: &mut impl BufRead) -> (String, String) {
+        let mut request_line = String::new();
+        reader.read_line(&mut request_line).unwrap();
+        let mut length = 0;
+        loop {
+            let mut header = String::new();
+            reader.read_line(&mut header).unwrap();
+            if header == "\r\n" {
+                break;
+            }
+            if let Some(value) = header.to_ascii_lowercase().strip_prefix("content-length:") {
+                length = value.trim().parse().unwrap();
+            }
+        }
+        let mut body = vec![0; length];
+        reader.read_exact(&mut body).unwrap();
+        (
+            request_line.trim_end().to_owned(),
+            String::from_utf8(body).unwrap(),
+        )
+    }
+
+    /// Requests a token with a short request timeout, from a client that would
+    /// otherwise wait for as long as the server keeps the connection open.
+    async fn token_with_short_timeout(url: &str) -> reqwest::Error {
+        let client = client_builder(CONNECT_TIMEOUT, Duration::from_millis(500))
+            .no_proxy()
+            .build()
+            .unwrap();
+        let request = request_token(&client, url, "id", SECRET);
+        tokio::time::timeout(Duration::from_secs(10), request)
+            .await
+            .expect("the client should time out by itself")
+            .unwrap_err()
     }
 
     async fn token_from(url: &str) -> Result<AccessTokenResponse, reqwest::Error> {
@@ -580,6 +611,45 @@ mod tests {
             .await
             .unwrap_err();
 
+        assert_reveals_nothing(error);
+    }
+
+    #[tokio::test]
+    async fn unanswered_request_times_out() {
+        // The system accepts connections for the listener, but nothing answers.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/token", listener.local_addr().unwrap());
+
+        let error = token_with_short_timeout(&url).await;
+
+        assert!(error.is_timeout(), "{error:?}");
+        assert_reveals_nothing(error);
+    }
+
+    #[tokio::test]
+    async fn stalled_response_body_times_out() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/token", listener.local_addr().unwrap());
+        let (finish, finished) = std::sync::mpsc::channel::<()>();
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream);
+            read_request(&mut reader);
+            write!(
+                reader.get_mut(),
+                "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n{{\"access_token\":"
+            )
+            .unwrap();
+            // Keeps the connection open until the sender is dropped.
+            let _ = finished.recv();
+        });
+
+        let error = token_with_short_timeout(&url).await;
+
+        drop(finish);
+        server.join().unwrap();
+        // A decode error shows that the headers arrived and reading the body timed out.
+        assert!(error.is_decode() && error.is_timeout(), "{error:?}");
         assert_reveals_nothing(error);
     }
 
