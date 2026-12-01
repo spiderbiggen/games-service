@@ -30,7 +30,7 @@ The root package is the binary, an Axum REST API on `[::]:8000` that also syncs 
 - `igdb-core`: the `AsStr` and `QueryFields` traits.
 - `igdb-field-derive`: `#[derive(FieldNames)]` generates a `{Struct}Fields` enum.
 - `igdb-types`: IGDB response structs, re-exported as `igdb::models`.
-- `igdb`: API client with Twitch OAuth token refresh, a `governor` limit of 4 requests per second (shared between clones), a 10 second connect and 30 second total timeout on every request, and a typed Apicalypse `QueryBuilder`. `.filter()` takes a `Filter<Q>` built with `Condition` (`igdb/src/filter.rs`); raw strings go through `.filter_raw()`.
+- `igdb`: API client with Twitch OAuth token refresh, a `governor` limit of 4 requests per second (shared between clones), a 10 second connect and 30 second total timeout on every request, one retry with a new token after a `401`, `Error::is_temporary` to tell whether another attempt can help (the crate does not retry those itself), and a typed Apicalypse `QueryBuilder`. `.filter()` takes a `Filter<Q>` built with `Condition` (`igdb/src/filter.rs`); raw strings go through `.filter_raw()`.
 - `domain`: the service's own models.
 - `data`: PostgreSQL repository that takes and returns `domain` types.
 
@@ -40,7 +40,7 @@ A new IGDB entity needs a struct in `igdb-types` with `FieldNames`, a `QueryFiel
 
 ### Sync
 
-`sync::run_sync` runs in a background task at startup and then every interval. Popularity is synced first (see below). Genres, platforms and game types are fetched in full each time. Games are fetched in full on the first run, and afterwards only those updated or released since `sync_state.last_games_sync_at`. Games are paged by id, never by offset, so that a game removed during a sync can't make it skip another one. If the first page is full, the remaining ids are split into ranges, the last without an upper bound, which four workers page through. They send pages to a single consumer, which saves each page with one statement (`data::upsert_games`). If that fails, it saves the page one game at a time, so only the bad games count as failed. Committing each game separately made a full sync several times slower.
+`sync::run_sync` runs in a background task at startup and then every interval. Popularity is synced first (see below). Every IGDB request the service makes goes through `retry::igdb_request` (`src/retry.rs`), which makes up to 3 attempts, 1 and then 2 seconds apart, while the error is temporary. Genres, platforms and game types are fetched in full each time. Games are fetched in full on the first run, and afterwards only those updated or released since `sync_state.last_games_sync_at`. Games are paged by id, never by offset, so that a game removed during a sync can't make it skip another one. If the first page is full, the remaining ids are split into ranges, the last without an upper bound, which four workers page through. They send pages to a single consumer, which saves each page with one statement (`data::upsert_games`). If that fails, it saves the page one game at a time, so only the bad games count as failed. Committing each game separately made a full sync several times slower.
 
 Only game types 0, 4, 8 and 9 (main game, standalone expansion, remake, remaster) with no `version_parent` and a release date in the past are fetched.
 

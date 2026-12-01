@@ -30,6 +30,9 @@ serde_json.workspace = true
 tokio = { workspace = true, features = ["time"] }
 tracing.workspace = true
 
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+
 [workspace.dependencies]
 rustc-hash = "2"
 chrono = { version = "0.4", features = ["serde"] }
