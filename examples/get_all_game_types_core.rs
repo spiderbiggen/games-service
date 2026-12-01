@@ -39,7 +39,7 @@ async fn main() {
     let mut interval = start;
     eprintln!("fetching game_types...");
     loop {
-        let games = igdb.query(Some(&builder)).await.unwrap();
+        let games = igdb.query(&builder).await.unwrap();
         let received = games.len();
         eprintln!("received {received} game_types in {:?}", interval.elapsed());
         interval = Instant::now();

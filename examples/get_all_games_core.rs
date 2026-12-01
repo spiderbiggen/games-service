@@ -59,7 +59,7 @@ async fn main() {
         tokio::spawn(async move {
             let mut interval = Instant::now();
             loop {
-                let games = igdb.query(Some(&builder)).await.unwrap();
+                let games = igdb.query(&builder).await.unwrap();
                 let received = games.len();
                 println!(
                     "[{thread_id}] received {received} games in {:?} [{offset}..{}]",

@@ -10,7 +10,7 @@ mod common;
 async fn games() {
     let igdb = common::setup();
     let builder = QueryBuilder::<Game>::new().all_fields();
-    let games = dbg!(igdb.query(Some(&builder)).await.unwrap());
+    let games = dbg!(igdb.query(&builder).await.unwrap());
     assert!(!games.is_empty());
 }
 
@@ -26,7 +26,7 @@ async fn games_search_finds_names_with_quotes_and_backslashes() {
             .fields(&[GameFields::Name])
             .search(name);
 
-        let games = igdb.query(Some(&builder)).await.unwrap();
+        let games = igdb.query(&builder).await.unwrap();
 
         assert!(
             games.iter().any(|game| game.name.as_deref() == Some(name)),
@@ -47,11 +47,11 @@ async fn games_search_text_cannot_change_the_query() {
 
     // Unescaped, this would search for "zelda" with an offset, and find games.
     let builder = search(r#"zelda"; offset 3; search "zelda"#);
-    let games = igdb.query(Some(&builder)).await.unwrap();
+    let games = igdb.query(&builder).await.unwrap();
     assert!(games.is_empty(), "{games:?}");
 
     // Unescaped, this would be rejected.
-    igdb.query(Some(&search(r"zelda\"))).await.unwrap();
+    igdb.query(&search(r"zelda\")).await.unwrap();
 }
 
 #[ignore = "requires api key"]
@@ -63,7 +63,7 @@ async fn games_franchise_ids_can_be_read() {
         .filter_raw("franchise != null")
         .limit(Limit::MAX);
 
-    let games = igdb.query(Some(&builder)).await.unwrap();
+    let games = igdb.query(&builder).await.unwrap();
 
     assert!(!games.is_empty());
     assert!(games.iter().all(|game| game.franchise.is_some()));
@@ -78,7 +78,7 @@ async fn games_max_offset() {
         .sort_asc(&GameFields::Id)
         .limit(LIMIT)
         .offset(u32::MAX);
-    let games = dbg!(igdb.query(Some(&builder)).await.unwrap());
+    let games = dbg!(igdb.query(&builder).await.unwrap());
     assert!(games.is_empty());
 }
 
@@ -87,7 +87,7 @@ async fn games_max_offset() {
 async fn games_sorted_by_id_asc() {
     let igdb = common::setup();
     let builder = QueryBuilder::<Game>::new().sort_asc(&GameFields::Id);
-    let games = dbg!(igdb.query(Some(&builder)).await.unwrap());
+    let games = dbg!(igdb.query(&builder).await.unwrap());
     assert!(!games.is_empty());
 }
 
@@ -98,7 +98,7 @@ async fn games_all_fields_sorted_by_id_asc() {
     let builder = QueryBuilder::<Game>::new()
         .all_fields()
         .sort_asc(&GameFields::Id);
-    let games = dbg!(igdb.query(Some(&builder)).await.unwrap());
+    let games = dbg!(igdb.query(&builder).await.unwrap());
     assert!(!games.is_empty());
 }
 
@@ -109,7 +109,7 @@ async fn games_core_fields_sorted_by_id_asc() {
     let builder = QueryBuilder::<Game>::new()
         .fields(Game::core_fields())
         .sort_asc(&GameFields::Id);
-    let games = dbg!(igdb.query(Some(&builder)).await.unwrap());
+    let games = dbg!(igdb.query(&builder).await.unwrap());
     assert!(!games.is_empty());
 }
 
@@ -120,7 +120,7 @@ async fn games_core_fields_sorted_by_id_desc() {
     let builder = QueryBuilder::<Game>::new()
         .fields(Game::core_fields())
         .sort_desc(&GameFields::Id);
-    let games = dbg!(igdb.query(Some(&builder)).await.unwrap());
+    let games = dbg!(igdb.query(&builder).await.unwrap());
     assert!(!games.is_empty());
 }
 
@@ -131,7 +131,7 @@ async fn games_all_fields_sorted_by_id_desc() {
     let builder = QueryBuilder::<Game>::new()
         .all_fields()
         .sort_asc(&GameFields::Id);
-    let games = dbg!(igdb.query(Some(&builder)).await.unwrap());
+    let games = dbg!(igdb.query(&builder).await.unwrap());
     assert!(!games.is_empty());
 }
 
@@ -147,7 +147,7 @@ async fn games_released_all_fields_sorted_by_release_desc() {
             now.timestamp()
         ))
         .sort_desc(&GameFields::FirstReleaseDate);
-    let games = dbg!(igdb.query(Some(&builder)).await.unwrap());
+    let games = dbg!(igdb.query(&builder).await.unwrap());
     assert!(!games.is_empty());
 }
 
@@ -167,7 +167,7 @@ async fn games_released_core_fields_sorted_by_release_desc() {
         ))
         .limit(LIMIT)
         .sort_desc(&GameFields::FirstReleaseDate);
-    let games = dbg!(igdb.query(Some(&builder)).await.unwrap());
+    let games = dbg!(igdb.query(&builder).await.unwrap());
     println!("{}", games.len());
     assert!(!games.is_empty());
 }

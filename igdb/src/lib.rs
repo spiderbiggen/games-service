@@ -270,8 +270,7 @@ impl<'config> Igdb<'config> {
         Ok(response.error_for_status()?.json().await?)
     }
 
-    /// Fetches the records of the model `M` that match `query_builder`, or the
-    /// endpoint's default selection without one.
+    /// Fetches the records of the model `M` that match `query_builder`.
     ///
     /// # Errors
     ///
@@ -279,10 +278,9 @@ impl<'config> Igdb<'config> {
     /// [`Error::is_temporary`].
     pub async fn query<M: Endpoint + DeserializeOwned>(
         &self,
-        query_builder: Option<&QueryBuilder<M>>,
+        query_builder: &QueryBuilder<M>,
     ) -> Result<Vec<M>, Error> {
-        let body = query_builder.map(QueryBuilder::build);
-        self.post_json(M::PATH, body).await
+        self.post_json(M::PATH, Some(query_builder.build())).await
     }
 }
 
@@ -816,14 +814,16 @@ mod tests {
         let limit = |limit| Limit::new(limit).unwrap();
 
         let games = QueryBuilder::<Game>::new().limit(limit(1));
-        finished(igdb.query(Some(&games))).await.unwrap();
+        finished(igdb.query(&games)).await.unwrap();
         let game_types = QueryBuilder::<GameType>::new().limit(limit(2));
-        finished(igdb.query(Some(&game_types))).await.unwrap();
+        finished(igdb.query(&game_types)).await.unwrap();
         let genres = QueryBuilder::<Genre>::new().limit(limit(3));
-        finished(igdb.query(Some(&genres))).await.unwrap();
+        finished(igdb.query(&genres)).await.unwrap();
         let popularity = QueryBuilder::<PopularityPrimitive>::new().limit(limit(4));
-        finished(igdb.query(Some(&popularity))).await.unwrap();
-        finished(igdb.query::<Platform>(None)).await.unwrap();
+        finished(igdb.query(&popularity)).await.unwrap();
+        finished(igdb.query(&QueryBuilder::<Platform>::new()))
+            .await
+            .unwrap();
 
         let requests = requests.lock().unwrap();
         assert_eq!(requests[0].line, AUTH);

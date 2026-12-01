@@ -82,7 +82,7 @@ async fn sync_popularity(igdb: &Igdb<'static>, pool: &PgPool) -> anyhow::Result<
     let limit = Limit::MAX;
     let primitives = fetch_all_popularity(limit, |last_id| async move {
         let builder = popularity_query(last_id, limit);
-        retry::igdb_request(|| igdb.query(Some(&builder))).await
+        retry::igdb_request(|| igdb.query(&builder)).await
     })
     .await?;
     let popularity = popularity_from_igdb(primitives);
@@ -182,7 +182,7 @@ async fn sync_genres(igdb: &Igdb<'static>, pool: &PgPool) -> anyhow::Result<()> 
 
     loop {
         let current_builder = builder.clone().offset(offset);
-        let genres = retry::igdb_request(|| igdb.query(Some(&current_builder))).await?;
+        let genres = retry::igdb_request(|| igdb.query(&current_builder)).await?;
         let received = genres.len();
 
         for g in genres {
@@ -219,7 +219,7 @@ async fn sync_platforms(igdb: &Igdb<'static>, pool: &PgPool) -> anyhow::Result<(
 
     loop {
         let current_builder = builder.clone().offset(offset);
-        let platforms = retry::igdb_request(|| igdb.query(Some(&current_builder))).await?;
+        let platforms = retry::igdb_request(|| igdb.query(&current_builder)).await?;
         let received = platforms.len();
 
         for p in platforms {
@@ -256,7 +256,7 @@ async fn sync_game_types(igdb: &Igdb<'static>, pool: &PgPool) -> anyhow::Result<
 
     loop {
         let current_builder = builder.clone().offset(offset);
-        let game_types = retry::igdb_request(|| igdb.query(Some(&current_builder))).await?;
+        let game_types = retry::igdb_request(|| igdb.query(&current_builder)).await?;
         let received = game_types.len();
 
         for gt in game_types {
@@ -291,10 +291,10 @@ async fn sync_games(
     let now = Utc::now();
 
     let first_query = games_page_query(since, now, IdRange::ALL, limit);
-    let first_page = retry::igdb_request(|| igdb.query(Some(&first_query))).await?;
+    let first_page = retry::igdb_request(|| igdb.query(&first_query)).await?;
     let ranges = remaining_ranges(&first_page, limit, || async move {
         let query = highest_game_query(since, now);
-        let games = retry::igdb_request(|| igdb.query(Some(&query))).await?;
+        let games = retry::igdb_request(|| igdb.query(&query)).await?;
         anyhow::Ok(games.first().map(|game| game.id.0.get()))
     })
     .await?;
@@ -314,7 +314,7 @@ async fn sync_games(
                 let fetch_page = |range| {
                     let query = games_page_query(since, now, range, limit);
                     let igdb = igdb.clone();
-                    async move { retry::igdb_request(|| igdb.query(Some(&query))).await }
+                    async move { retry::igdb_request(|| igdb.query(&query)).await }
                 };
                 if let Err(e) = send_game_pages(range, limit, fetch_page, &tx).await {
                     error!("[worker {worker_id}] IGDB request failed: {e}");
@@ -541,7 +541,7 @@ pub async fn sync_single_game(
     let filter = single_game_filter(id, Utc::now());
     let builder = game_query().filter(&filter);
 
-    let mut games = retry::igdb_request(|| igdb.query(Some(&builder))).await?;
+    let mut games = retry::igdb_request(|| igdb.query(&builder)).await?;
     match games.pop() {
         Some(game) => match game_from_igdb(game) {
             Some(domain_game) => {

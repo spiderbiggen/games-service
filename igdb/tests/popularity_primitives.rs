@@ -18,7 +18,7 @@ async fn playing_primitives_page_by_id() {
             .limit(Limit::MAX)
     };
 
-    let first = igdb.query(Some(&page_after(0))).await.unwrap();
+    let first = igdb.query(&page_after(0)).await.unwrap();
     assert_eq!(first.len(), usize::from(Limit::MAX.get()));
     assert!(first.is_sorted_by_key(|p| p.id));
     assert!(first.iter().all(|p| {
@@ -26,7 +26,7 @@ async fn playing_primitives_page_by_id() {
     }));
 
     let last_id = first.last().unwrap().id;
-    let second = igdb.query(Some(&page_after(last_id))).await.unwrap();
+    let second = igdb.query(&page_after(last_id)).await.unwrap();
     assert!(!second.is_empty());
     assert!(second.iter().all(|p| p.id > last_id));
 }
