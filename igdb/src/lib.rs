@@ -66,6 +66,41 @@ async fn request_token(
     .map_err(reqwest::Error::without_url)
 }
 
+/// Returns the token in `cache` unless it's missing or expires within 5 seconds.
+fn usable_token(cache: Option<&AccessToken>) -> Option<Arc<str>> {
+    cache
+        .filter(|token| token.expires_at > Instant::now() + Duration::from_secs(5))
+        .map(|token| Arc::clone(&token.access_token))
+}
+
+/// Returns the cached token, or caches and returns the one from `request`.
+///
+/// `request` only runs if there's no usable token. One caller refreshes at a time,
+/// and those waiting for it use its token. If it fails, the next one tries.
+async fn cached_token<E>(
+    cache: &RwLock<Option<AccessToken>>,
+    request: impl Future<Output = Result<AccessTokenResponse, E>>,
+) -> Result<Arc<str>, E> {
+    if let Some(token) = usable_token(cache.read().await.as_ref()) {
+        return Ok(token);
+    }
+
+    let mut cache = cache.write().await;
+    // Another caller may have refreshed the token while this one waited for the lock.
+    if let Some(token) = usable_token(cache.as_ref()) {
+        return Ok(token);
+    }
+
+    let request_time = Instant::now();
+    let response = request.await?;
+    let access_token = Arc::from(response.access_token);
+    *cache = Some(AccessToken {
+        access_token: Arc::clone(&access_token),
+        expires_at: request_time + Duration::from_secs(response.expires_in),
+    });
+    Ok(access_token)
+}
+
 #[derive(Clone)]
 pub struct Igdb<'config> {
     client_id: &'config str,
@@ -105,23 +140,8 @@ impl<'config> Igdb<'config> {
     }
 
     async fn ensure_authenticated(&self) -> Result<Arc<str>, Error> {
-        let request_time = Instant::now();
-        // Return immediately if we have a valid token and it's not expired yet.
-        if let Some(token) = self.access_token.read().await.as_ref()
-            && token.expires_at > request_time + Duration::from_secs(5)
-        {
-            return Ok(Arc::clone(&token.access_token));
-        }
-
-        let mut write_guard = self.access_token.write().await;
-        let body =
-            request_token(&self.client, TOKEN_URL, self.client_id, self.client_secret).await?;
-        let access_token = Arc::from(body.access_token);
-        *write_guard = Some(AccessToken {
-            access_token: Arc::clone(&access_token),
-            expires_at: request_time + Duration::from_secs(body.expires_in),
-        });
-        Ok(access_token)
+        let request = request_token(&self.client, TOKEN_URL, self.client_id, self.client_secret);
+        Ok(cached_token(&self.access_token, request).await?)
     }
 
     async fn request(
@@ -484,6 +504,7 @@ mod tests {
     use igdb_types::GameFields;
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::thread::JoinHandle;
 
     const SECRET: &str = "secret&with=reserved+characters";
@@ -651,6 +672,90 @@ mod tests {
         // A decode error shows that the headers arrived and reading the body timed out.
         assert!(error.is_decode() && error.is_timeout(), "{error:?}");
         assert_reveals_nothing(error);
+    }
+
+    /// A token request that takes a while. The first `failures` requests made fail.
+    async fn slow_token_request(
+        requests: &AtomicUsize,
+        failures: usize,
+    ) -> Result<AccessTokenResponse, &'static str> {
+        let earlier = requests.fetch_add(1, Ordering::Relaxed);
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        if earlier < failures {
+            return Err("unavailable");
+        }
+        Ok(AccessTokenResponse {
+            access_token: "new".into(),
+            expires_in: 3600,
+        })
+    }
+
+    /// Calls for a token three times at once. All callers find the cache empty
+    /// before any of them can refresh it.
+    async fn concurrent_calls(
+        requests: &AtomicUsize,
+        failures: usize,
+    ) -> [Result<Arc<str>, &'static str>; 3] {
+        let cache = RwLock::new(None);
+        let call = || cached_token(&cache, slow_token_request(requests, failures));
+        // Makes the callers wait to read, so that releasing it lets them all read.
+        let held = cache.write().await;
+        let (first, second, third, ()) =
+            tokio::join!(call(), call(), call(), async move { drop(held) });
+        [first, second, third]
+    }
+
+    fn cache_expiring_in(lifetime: Duration) -> RwLock<Option<AccessToken>> {
+        RwLock::new(Some(AccessToken {
+            access_token: "cached".into(),
+            expires_at: Instant::now() + lifetime,
+        }))
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn concurrent_callers_share_one_token_refresh() {
+        let requests = AtomicUsize::new(0);
+
+        let tokens = concurrent_calls(&requests, 0).await;
+
+        for token in tokens {
+            assert_eq!(token.as_deref(), Ok("new"));
+        }
+        assert_eq!(requests.load(Ordering::Relaxed), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn waiting_caller_tries_again_after_a_failed_refresh() {
+        let requests = AtomicUsize::new(0);
+
+        let tokens = concurrent_calls(&requests, 1).await;
+
+        let (successes, failures): (Vec<_>, Vec<_>) = tokens.into_iter().partition(Result::is_ok);
+        assert_eq!(failures, [Err("unavailable")]);
+        assert_eq!(successes, [Ok("new".into()), Ok("new".into())]);
+        assert_eq!(requests.load(Ordering::Relaxed), 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn usable_cached_token_is_reused() {
+        let cache = cache_expiring_in(Duration::from_secs(60));
+        let requests = AtomicUsize::new(0);
+
+        let token = cached_token(&cache, slow_token_request(&requests, 0)).await;
+
+        assert_eq!(token.as_deref(), Ok("cached"));
+        assert_eq!(requests.load(Ordering::Relaxed), 0);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn token_about_to_expire_is_replaced() {
+        let cache = cache_expiring_in(Duration::from_secs(4));
+        let requests = AtomicUsize::new(0);
+
+        let token = cached_token(&cache, slow_token_request(&requests, 0)).await;
+
+        assert_eq!(token.as_deref(), Ok("new"));
+        assert_eq!(requests.load(Ordering::Relaxed), 1);
     }
 
     #[test]
