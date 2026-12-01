@@ -162,4 +162,4 @@ Pushing a `vX.Y.Z` tag runs the `Deployment (Cross)` workflow: it builds musl bi
 
 ## Layout
 
-`igdb/` is the IGDB API client, supported by `igdb-core/`, `igdb-types/` and `igdb-field-derive/`. `domain/` holds the shared types, `data/` the database access and migrations, and the root crate is the service itself. See `AGENTS.md` for commands and file-level details.
+`igdb/` is the IGDB API client, supported by `igdb-core/`, `igdb-types/` and `igdb-derive/`. `domain/` holds the shared types, `data/` the database access and migrations, and the root crate is the service itself. See `AGENTS.md` for commands and file-level details.
