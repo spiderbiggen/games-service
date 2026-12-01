@@ -685,10 +685,8 @@ mod tests {
     }
 
     fn status_of(error: &Error) -> Option<StatusCode> {
-        match error {
-            Error::Request(error) => error.status(),
-            _ => None,
-        }
+        let Error::Request(error) = error;
+        error.status()
     }
 
     /// Makes a request that the server answers with `reply`, and checks that it's
