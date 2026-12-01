@@ -6,8 +6,7 @@ use crate::error::{BuilderError, Error};
 use crate::models::AccessToken;
 use governor::{DefaultDirectRateLimiter, Quota, RateLimiter};
 use igdb_core::push_string_literal;
-pub use igdb_core::{AsStr, Field, FieldType, Operand, QueryFields, kind};
-use igdb_types::{Game, GameType, Genre, Platform, PopularityPrimitive};
+pub use igdb_core::{AsStr, Endpoint, Field, FieldType, Operand, QueryFields, kind};
 use reqwest::StatusCode;
 use rustc_hash::FxHashSet;
 use serde::Deserialize;
@@ -271,44 +270,19 @@ impl<'config> Igdb<'config> {
         Ok(response.error_for_status()?.json().await?)
     }
 
-    pub async fn games(
+    /// Fetches the records of the model `M` that match `query_builder`, or the
+    /// endpoint's default selection without one.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the request is rejected or its response can't be read; see
+    /// [`Error::is_temporary`].
+    pub async fn query<M: Endpoint + DeserializeOwned>(
         &self,
-        query_builder: Option<&QueryBuilder<Game>>,
-    ) -> Result<Vec<Game>, Error> {
+        query_builder: Option<&QueryBuilder<M>>,
+    ) -> Result<Vec<M>, Error> {
         let body = query_builder.map(QueryBuilder::build);
-        self.post_json("games", body).await
-    }
-
-    pub async fn game_types(
-        &self,
-        query_builder: Option<&QueryBuilder<GameType>>,
-    ) -> Result<Vec<GameType>, Error> {
-        let body = query_builder.map(QueryBuilder::build);
-        self.post_json("game_types", body).await
-    }
-
-    pub async fn genres(
-        &self,
-        query_builder: Option<&QueryBuilder<Genre>>,
-    ) -> Result<Vec<Genre>, Error> {
-        let body = query_builder.map(QueryBuilder::build);
-        self.post_json("genres", body).await
-    }
-
-    pub async fn popularity_primitives(
-        &self,
-        query_builder: Option<&QueryBuilder<PopularityPrimitive>>,
-    ) -> Result<Vec<PopularityPrimitive>, Error> {
-        let body = query_builder.map(QueryBuilder::build);
-        self.post_json("popularity_primitives", body).await
-    }
-
-    pub async fn platforms(
-        &self,
-        query_builder: Option<&QueryBuilder<Platform>>,
-    ) -> Result<Vec<Platform>, Error> {
-        let body = query_builder.map(QueryBuilder::build);
-        self.post_json("platforms", body).await
+        self.post_json(M::PATH, body).await
     }
 }
 
@@ -590,7 +564,7 @@ impl<Q: QueryFields> QueryBuilder<Q> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use igdb_types::GameFields;
+    use igdb_types::{Game, GameFields, GameType, Genre, Platform, PopularityPrimitive};
     use std::io::{BufRead, BufReader, Write};
     use std::net::{TcpListener, TcpStream};
     use std::sync::Mutex;
@@ -841,17 +815,15 @@ mod tests {
         ]);
         let limit = |limit| Limit::new(limit).unwrap();
 
-        let games = QueryBuilder::new().limit(limit(1));
-        finished(igdb.games(Some(&games))).await.unwrap();
-        let game_types = QueryBuilder::new().limit(limit(2));
-        finished(igdb.game_types(Some(&game_types))).await.unwrap();
-        let genres = QueryBuilder::new().limit(limit(3));
-        finished(igdb.genres(Some(&genres))).await.unwrap();
-        let popularity = QueryBuilder::new().limit(limit(4));
-        finished(igdb.popularity_primitives(Some(&popularity)))
-            .await
-            .unwrap();
-        finished(igdb.platforms(None)).await.unwrap();
+        let games = QueryBuilder::<Game>::new().limit(limit(1));
+        finished(igdb.query(Some(&games))).await.unwrap();
+        let game_types = QueryBuilder::<GameType>::new().limit(limit(2));
+        finished(igdb.query(Some(&game_types))).await.unwrap();
+        let genres = QueryBuilder::<Genre>::new().limit(limit(3));
+        finished(igdb.query(Some(&genres))).await.unwrap();
+        let popularity = QueryBuilder::<PopularityPrimitive>::new().limit(limit(4));
+        finished(igdb.query(Some(&popularity))).await.unwrap();
+        finished(igdb.query::<Platform>(None)).await.unwrap();
 
         let requests = requests.lock().unwrap();
         assert_eq!(requests[0].line, AUTH);
