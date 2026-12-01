@@ -30,7 +30,7 @@ The root package is the binary, an Axum REST API on `[::]:8000` that also syncs 
 - `igdb-core`: the `AsStr` and `QueryFields` traits.
 - `igdb-field-derive`: `#[derive(FieldNames)]` generates a `{Struct}Fields` enum.
 - `igdb-types`: IGDB response structs, re-exported as `igdb::models`.
-- `igdb`: API client with Twitch OAuth token refresh, a `governor` limit of 4 requests per second (shared between clones), a 10 second connect and 30 second total timeout on every request, one retry with a new token after a `401`, `Error::is_temporary` to tell whether another attempt can help (the crate does not retry those itself), and a typed Apicalypse `QueryBuilder`. `.filter()` takes a `Filter<Q>` built with `Condition` (`igdb/src/filter.rs`); raw strings go through `.filter_raw()`.
+- `igdb`: API client with Twitch OAuth token refresh, a `governor` limit of 4 requests per second (shared between clones), a 10 second connect and 30 second total timeout on every request, one retry with a new token after a `401`, `Error::is_temporary` to tell whether another attempt can help (the crate does not retry those itself), and a typed Apicalypse `QueryBuilder`. `with_api_url` and `with_token_url` replace the live addresses; the unit tests in `igdb/src/lib.rs` use them to run the client against a local fake server (`fake_api`) without credentials. `.filter()` takes a `Filter<Q>` built with `Condition` (`igdb/src/filter.rs`); raw strings go through `.filter_raw()`.
 - `domain`: the service's own models.
 - `data`: PostgreSQL repository that takes and returns `domain` types.
 

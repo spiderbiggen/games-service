@@ -8,6 +8,10 @@ pub enum BuilderError {
     ReqwestBuilder(#[from] reqwest::Error),
     #[error("Invalid Client ID: {0}")]
     InvalidClientId(#[from] InvalidHeaderValue),
+    #[error("Invalid address: {0}")]
+    InvalidUrl(#[from] url::ParseError),
+    #[error("Invalid address: expected an http or https URL without a query or fragment")]
+    UnsupportedUrl,
 }
 
 #[derive(Debug, thiserror::Error)]
