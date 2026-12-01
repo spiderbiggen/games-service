@@ -12,7 +12,7 @@ use uuid::Uuid;
 /// `#[derive(FieldNames)]` makes one for every field of a struct.
 pub struct Field<Q, K> {
     name: &'static str,
-    types: PhantomData<fn() -> (Q, K)>,
+    marker: PhantomData<fn() -> (Q, K)>,
 }
 
 impl<Q, K> Field<Q, K> {
@@ -22,7 +22,7 @@ impl<Q, K> Field<Q, K> {
     pub const fn new(name: &'static str) -> Self {
         Self {
             name,
-            types: PhantomData,
+            marker: PhantomData,
         }
     }
 
@@ -86,7 +86,7 @@ macro_rules! field_types {
 }
 
 field_types!(Integer: i32, i64, u32, u64);
-field_types!(Float: f64);
+field_types!(Float: f32, f64);
 field_types!(Bool: bool);
 field_types!(Text: String, Box<str>, Url, Uuid);
 field_types!(Timestamp: DateTime<Utc>);
