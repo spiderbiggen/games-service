@@ -16,6 +16,40 @@ async fn games() {
 
 #[ignore = "requires api key"]
 #[tokio::test]
+async fn games_search_finds_names_with_quotes_and_backslashes() {
+    let igdb = common::setup();
+    for name in [
+        r#"Basic Parade or: "you should be depressed.""#,
+        r"Evo\Wave",
+    ] {
+        let builder = QueryBuilder::new().fields(&[GameFields::Name]).search(name);
+
+        let games = igdb.games(Some(&builder)).await.unwrap();
+
+        assert!(
+            games.iter().any(|game| game.name.as_deref() == Some(name)),
+            "{name}: {games:?}"
+        );
+    }
+}
+
+#[ignore = "requires api key"]
+#[tokio::test]
+async fn games_search_text_cannot_change_the_query() {
+    let igdb = common::setup();
+    let search = |text| QueryBuilder::new().fields(&[GameFields::Name]).search(text);
+
+    // Unescaped, this would search for "zelda" with an offset, and find games.
+    let builder = search(r#"zelda"; offset 3; search "zelda"#);
+    let games = igdb.games(Some(&builder)).await.unwrap();
+    assert!(games.is_empty(), "{games:?}");
+
+    // Unescaped, this would be rejected.
+    igdb.games(Some(&search(r"zelda\"))).await.unwrap();
+}
+
+#[ignore = "requires api key"]
+#[tokio::test]
 async fn games_max_offset() {
     const LIMIT: Limit = Limit::new(10).unwrap();
     let igdb = common::setup();

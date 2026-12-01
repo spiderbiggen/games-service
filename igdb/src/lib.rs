@@ -495,6 +495,8 @@ impl<Q: QueryFields> QueryBuilder<Q> {
         self.sort(field, false)
     }
 
+    /// Searches for `query`. It's escaped when the query is built, so pass the
+    /// text as it is.
     #[must_use]
     pub fn search(mut self, query: impl Into<String>) -> Self {
         self.search = Some(SearchQuery {
@@ -504,6 +506,7 @@ impl<Q: QueryFields> QueryBuilder<Q> {
         self
     }
 
+    /// Like [`search`](Self::search), but names the `column` to search.
     #[must_use]
     pub fn search_column(mut self, column: &Q::Field, query: impl Into<String>) -> Self {
         self.search = Some(SearchQuery {
@@ -575,13 +578,25 @@ impl<Q: QueryFields> QueryBuilder<Q> {
                 query.push_str(column);
                 query.push(' ');
             }
-            query.push('"');
-            query.push_str(&search.query);
-            query.push_str(r#"";"#);
+            push_string_literal(&mut query, &search.query);
+            query.push(';');
         }
 
         query
     }
+}
+
+/// Appends `text` to `query` as a quoted Apicalypse string. Backslashes and double
+/// quotes are escaped, so that the text can't end the string early.
+fn push_string_literal(query: &mut String, text: &str) {
+    query.push('"');
+    for character in text.chars() {
+        if matches!(character, '"' | '\\') {
+            query.push('\\');
+        }
+        query.push(character);
+    }
+    query.push('"');
 }
 
 #[cfg(test)]
@@ -1314,6 +1329,41 @@ mod tests {
     fn query_builder_search_with_column() {
         let builder = QueryBuilder::<Game>::new().search_column(&GameFields::Name, "Zelda");
         assert_eq!(builder.build(), "search name \"Zelda\";");
+    }
+
+    #[test]
+    fn query_builder_search_escapes_quotes_and_backslashes() {
+        for (text, rendered) in [
+            (r#"a "quoted" name"#, r#"search "a \"quoted\" name";"#),
+            (r"Evo\Wave", r#"search "Evo\\Wave";"#),
+            (r"trailing\", r#"search "trailing\\";"#),
+            // Text that looks escaped already is still taken as it is.
+            (r#"a\"b"#, r#"search "a\\\"b";"#),
+            (
+                r#"zelda"; offset 3; search "zelda"#,
+                r#"search "zelda\"; offset 3; search \"zelda";"#,
+            ),
+        ] {
+            let builder = QueryBuilder::<Game>::new().search(text);
+
+            assert_eq!(builder.build(), rendered, "{text}");
+        }
+    }
+
+    #[test]
+    fn query_builder_search_keeps_other_characters() {
+        let text = "Pokémon: 'A' & B | (C); *~%\n\t";
+
+        let builder = QueryBuilder::<Game>::new().search(text);
+
+        assert_eq!(builder.build(), format!("search \"{text}\";"));
+    }
+
+    #[test]
+    fn query_builder_search_column_escapes_text() {
+        let builder = QueryBuilder::<Game>::new().search_column(&GameFields::Name, r#"a"\b"#);
+
+        assert_eq!(builder.build(), r#"search name "a\"\\b";"#);
     }
 
     #[test]
