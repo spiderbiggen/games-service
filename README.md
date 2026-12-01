@@ -91,7 +91,7 @@ cargo run
 
 sqlx checks queries at compile time. If `DATABASE_URL` is set, including through `.env`, it checks against that database, which needs the migrations applied. To build against the offline cache in the repository instead, set `SQLX_OFFLINE=true`.
 
-After changing a query or migration, refresh the cache and commit it. Run `cargo sqlx prepare` in `data/`, with `DATABASE_URL` pointing at a database that has the migrations applied and a `sqlx-cli` version that matches the `sqlx` dependency. The cache is also committed in the root `.sqlx/`: replace its contents with those of `data/.sqlx/`, so the two stay identical.
+After changing a query or migration, refresh the cache and commit it. Run `cargo sqlx prepare` in `data/`, with `DATABASE_URL` pointing at a database that has the migrations applied and a `sqlx-cli` version that matches the `sqlx` dependency. It writes the cache to `data/.sqlx/`.
 
 ### Database tests
 
