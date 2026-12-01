@@ -12,7 +12,7 @@ igdb-types = { path = "../igdb-types" }
 
 # Crate specific dependencies
 governor = "0.10.4"
-reqwest = { version = "0.13", features = ["json", "gzip", "brotli"] }
+reqwest = { version = "0.13", features = ["json", "form", "gzip", "brotli"] }
 
 # Workspace dependencies
 chrono.workspace = true
