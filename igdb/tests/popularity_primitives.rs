@@ -9,8 +9,8 @@ async fn playing_primitives_page_by_id() {
     const PLAYING: u32 = 3;
     let igdb = common::setup();
     let page_after = |last_id: u32| {
-        let filter = Condition::eq(&PopularityPrimitiveFields::PopularityType, PLAYING)
-            .and(Condition::gt(&PopularityPrimitiveFields::Id, last_id));
+        let filter = Condition::eq(PopularityPrimitiveFields::popularity_type, PLAYING)
+            .and(Condition::gt(PopularityPrimitiveFields::id, last_id));
         QueryBuilder::<PopularityPrimitive>::new()
             .fields(PopularityPrimitive::core_fields())
             .filter(&filter)

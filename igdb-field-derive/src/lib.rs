@@ -5,10 +5,10 @@
 //! ## Features
 //!
 //! - Generates a companion enum with variants for each struct field
-//! - Each enum variant has a corresponding constant with the field name
+//! - Each field also has a constant, an `igdb_core::Field` typed by the struct
+//!   and by the field's type, for use in filters
 //! - Preserves exact field names (no case conversion for constants)
-//! - Handles raw identifiers (e.g., `r#type` becomes constant `type`)
-//! - Auto-generates IDE helper modules for better tooling support
+//! - Handles raw identifiers (e.g., `r#type` is named `type`)
 //! - Provides helper methods `names()` and `has_field()` on the enum
 //! - Provides `as_str()` method to convert enum variants to field name strings
 //!
@@ -26,8 +26,8 @@
 //!
 //! // Access field name constants
 //! # fn main() {
-//! assert_eq!(UserFields::id, "id");
-//! assert_eq!(UserFields::name, "name");
+//! assert_eq!(UserFields::id.name(), "id");
+//! assert_eq!(UserFields::name.name(), "name");
 //!
 //! // Get all field names
 //! assert_eq!(UserFields::names(), &["id", "name", "email"]);
@@ -53,8 +53,8 @@
 //!
 //! # fn main() {
 //! // Constants use the actual identifier name
-//! assert_eq!(ExampleFields::r#type, "type");
-//! assert_eq!(ExampleFields::r#match, "match");
+//! assert_eq!(ExampleFields::r#type.name(), "type");
+//! assert_eq!(ExampleFields::r#match.name(), "match");
 //!
 //! // Enum variants use the actual identifier name without the r# prefix
 //! assert_eq!(ExampleFields::Type.as_str(), "type");
@@ -71,21 +71,22 @@
 //! - Only works with structs that have named fields
 //! - Tuple structs and enums are not supported
 //! - Field names must be valid Rust identifiers
+//! - Every field's type must implement `igdb_core::FieldType`
 //!
 
 use proc_macro::TokenStream;
 use quote::{format_ident, quote};
-use syn::{Data, DeriveInput, Fields, Ident, parse_macro_input};
+use syn::{Data, DeriveInput, Fields, parse_macro_input};
 
 /// Derives field name constants for a struct.
 ///
 /// This macro generates:
 /// - A `{StructName}Fields` enum with `PascalCase` variants for each field
-/// - A `pub const` on the enum for each field with the field's name as a string literal
+/// - A `pub const` on the enum for each field: an `igdb_core::Field` typed by the
+///   struct and the field's type
 /// - An `as_str()` method to convert enum variants to their field name strings
 /// - A `names()` method returning all field names as a slice
 /// - A `has_field(field_name: &str)` method to check field existence
-/// - An auto-generated IDE helper module for better tooling support
 ///
 /// # Example
 ///
@@ -98,8 +99,8 @@ use syn::{Data, DeriveInput, Fields, Ident, parse_macro_input};
 /// }
 ///
 /// # fn main() {
-/// assert_eq!(PointFields::x, "x");
-/// assert_eq!(PointFields::y, "y");
+/// assert_eq!(PointFields::x.name(), "x");
+/// assert_eq!(PointFields::y.name(), "y");
 /// assert_eq!(PointFields::X.as_str(), "x");
 /// assert_eq!(PointFields::Y.as_str(), "y");
 /// assert_eq!(PointFields::names(), &["x", "y"]);
@@ -124,7 +125,6 @@ pub fn derive_field_names(input: TokenStream) -> TokenStream {
     let mut field_names = Vec::with_capacity(field_count);
     let mut enum_names = Vec::with_capacity(field_count);
     let mut enum_consts = Vec::with_capacity(field_count);
-    let mut ide_const_checks = Vec::with_capacity(field_count);
 
     for field in &fields {
         let field_name = field.ident.as_ref().unwrap();
@@ -138,34 +138,27 @@ pub fn derive_field_names(input: TokenStream) -> TokenStream {
         };
 
         let const_ident = field_name.clone();
+        let field_type = &field.ty;
 
         constants.push(quote! {
-            #[doc = concat!("Constant for field `", #const_value, "`")]
+            #[doc = concat!("The field `", #const_value, "`, typed for use in filters")]
             #[allow(non_upper_case_globals)]
-            pub const #const_ident: &'static str = #const_value;
+            pub const #const_ident: ::igdb_core::Field<
+                #struct_name,
+                <#field_type as ::igdb_core::FieldType>::Kind,
+            > = ::igdb_core::Field::new(#const_value);
         });
 
         // TODO allow renaming via field arg like serde
         let enum_ident = format_ident!("{}", to_pascal_case(const_value));
         enum_consts.push(quote! {
-           #enum_name::#enum_ident => #enum_name::#const_ident
+           #enum_name::#enum_ident => #const_value
         });
         enum_names.push(enum_ident);
-
-        // Create check that will be visible to IDE
-        ide_const_checks.push(quote! {
-            const _: &'static str = #enum_name::#const_ident;
-        });
 
         // Store the actual field name (without r# prefix for raw identifiers)
         field_names.push(const_value.to_string());
     }
-
-    // Create IDE helper module name
-    let ide_mod_name = Ident::new(
-        &format!("_ide_{}", enum_name.to_string().to_lowercase()),
-        enum_name.span(),
-    );
 
     let output = quote! {
         // ===================================================================
@@ -235,22 +228,6 @@ pub fn derive_field_names(input: TokenStream) -> TokenStream {
             fn as_str(&self) -> &'static str {
                 self.as_str()
             }
-        }
-
-        // ===================================================================
-        // AUTO-GENERATED IDE HELPER MODULE
-        // This module helps IDEs recognize all generated field constants
-        // ===================================================================
-        #[doc(hidden)]
-        #[allow(dead_code, unused_variables)]
-        mod #ide_mod_name {
-            use super::#enum_name;
-
-            // This block forces the compiler to validate all constants
-            // which helps IDEs like rust-analyzer see them
-            const _: () = {
-                #(#ide_const_checks)*
-            };
         }
     };
 

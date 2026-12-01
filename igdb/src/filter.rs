@@ -1,6 +1,6 @@
-use igdb_core::AsStr;
+use igdb_core::kind::{Bool, List, Text};
+use igdb_core::{AsStr, Elements, Field, Operand, Ordered, Scalar, push_string_literal};
 use std::borrow::Cow;
-use std::fmt;
 use std::marker::PhantomData;
 
 /// Zero-alloc wrapper for dot-notation field paths used in Apicalypse queries.
@@ -48,56 +48,6 @@ impl FieldPath {
 impl<F: AsStr> From<&F> for FieldPath {
     fn from(field: &F) -> Self {
         Self::from_field(field)
-    }
-}
-
-/// Right-hand side of an Apicalypse comparison.
-pub enum FilterValue {
-    Int(i64),
-    Float(f64),
-    Bool(bool),
-    Null,
-}
-
-impl fmt::Display for FilterValue {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Int(n) => write!(f, "{n}"),
-            Self::Float(v) => write!(f, "{v}"),
-            Self::Bool(b) => write!(f, "{b}"),
-            Self::Null => f.write_str("null"),
-        }
-    }
-}
-
-impl From<u32> for FilterValue {
-    fn from(v: u32) -> Self {
-        Self::Int(i64::from(v))
-    }
-}
-
-impl From<u64> for FilterValue {
-    fn from(v: u64) -> Self {
-        #[allow(clippy::cast_possible_wrap)]
-        Self::Int(v as i64)
-    }
-}
-
-impl From<i64> for FilterValue {
-    fn from(v: i64) -> Self {
-        Self::Int(v)
-    }
-}
-
-impl From<f64> for FilterValue {
-    fn from(v: f64) -> Self {
-        Self::Float(v)
-    }
-}
-
-impl From<bool> for FilterValue {
-    fn from(v: bool) -> Self {
-        Self::Bool(v)
     }
 }
 
@@ -208,194 +158,399 @@ impl<Q> std::ops::Not for Filter<Q> {
 }
 
 /// Factory for individual filter conditions.
+///
+/// A condition takes a typed field, such as `GameFields::name`, rather than a
+/// field name such as `GameFields::Name`. The field's type decides which
+/// conditions and values it accepts, and ties the filter to its entity.
+///
+/// A condition on a nested field, such as `cover.image_id`, has to be written
+/// with [`QueryBuilder::filter_raw`](crate::QueryBuilder::filter_raw).
+///
+/// ```
+/// use igdb::models::{Game, GameFields};
+/// use igdb::{Condition, Filter};
+///
+/// let filter: Filter<Game> = Condition::eq(GameFields::slug, "doom")
+///     .and(Condition::gt(GameFields::rating, 80))
+///     .and(Condition::any_of(GameFields::genres, [5, 12]));
+///
+/// assert_eq!(
+///     &*filter.render(),
+///     r#"slug = "doom" & rating > 80 & genres = (5,12)"#
+/// );
+/// ```
+///
+/// A value has to fit the field:
+///
+/// ```compile_fail,E0277
+/// # use igdb::Condition;
+/// # use igdb::models::GameFields;
+/// Condition::eq(GameFields::name, 5);
+/// ```
+///
+/// IDs of different types don't mix:
+///
+/// ```compile_fail,E0277
+/// # use igdb::Condition;
+/// # use igdb::models::{GameFields, GenreId};
+/// Condition::any_of(GameFields::platforms, [GenreId(5)]);
+/// ```
+///
+/// Only numbers, times and IDs are ordered:
+///
+/// ```compile_fail,E0277
+/// # use igdb::Condition;
+/// # use igdb::models::GameFields;
+/// Condition::gt(GameFields::name, "a");
+/// ```
+///
+/// IGDB rejects decimals, even for fields that hold them:
+///
+/// ```compile_fail,E0277
+/// # use igdb::Condition;
+/// # use igdb::models::GameFields;
+/// Condition::gt(GameFields::rating, 80.5);
+/// ```
+///
+/// A list can't be ordered, or compared with a single value:
+///
+/// ```compile_fail,E0277
+/// # use igdb::Condition;
+/// # use igdb::models::GameFields;
+/// Condition::gt(GameFields::genres, 5);
+/// ```
+///
+/// ```compile_fail,E0277
+/// # use igdb::Condition;
+/// # use igdb::models::GameFields;
+/// Condition::eq(GameFields::genres, 5);
+/// ```
+///
+/// Text can only be matched in a text field:
+///
+/// ```compile_fail,E0308
+/// # use igdb::Condition;
+/// # use igdb::models::GameFields;
+/// Condition::contains_ignore_case(GameFields::hypes, "a");
+/// ```
+///
+/// A filter only takes the fields of its own entity:
+///
+/// ```compile_fail,E0308
+/// # use igdb::Condition;
+/// # use igdb::models::{Game, GenreFields};
+/// Condition::<Game>::eq(GenreFields::id, 5);
+/// ```
 pub struct Condition<Q> {
     _phantom: PhantomData<fn() -> Q>,
 }
 
 impl<Q> Condition<Q> {
-    fn scalar(field: impl Into<FieldPath>, op: &str, value: impl Into<FilterValue>) -> Filter<Q> {
-        Filter::leaf(format!("{} {} {}", field.into().as_str(), op, value.into()))
+    fn scalar<K>(field: Field<Q, K>, op: &str, value: impl Operand<K>) -> Filter<Q> {
+        let mut expr = format!("{} {op} ", field.name());
+        value.push_to(&mut expr);
+        Filter::leaf(expr)
     }
 
-    fn collection(
-        field: impl Into<FieldPath>,
+    fn collection<K, E>(
+        field: Field<Q, K>,
         op: &str,
         open: char,
         close: char,
-        values: impl IntoIterator<Item: Into<FilterValue>>,
+        values: impl IntoIterator<Item: Operand<E>>,
     ) -> Filter<Q> {
-        let path = field.into();
-        let mut expr = format!("{} {} {}", path.as_str(), op, open);
-        for (i, v) in values.into_iter().enumerate() {
+        let mut expr = format!("{} {op} {open}", field.name());
+        for (i, value) in values.into_iter().enumerate() {
             if i != 0 {
                 expr.push(',');
             }
-            expr.push_str(&v.into().to_string());
+            value.push_to(&mut expr);
         }
         expr.push(close);
         Filter::leaf(expr)
     }
 
-    /// `field = value`
-    pub fn eq(field: impl Into<FieldPath>, value: impl Into<FilterValue>) -> Filter<Q> {
+    /// Matches text with `~`, which ignores case, with a wildcard on the chosen
+    /// sides of it.
+    fn pattern(field: Field<Q, Text>, text: &str, before: &str, after: &str) -> Filter<Q> {
+        let mut expr = format!("{} ~ {before}", field.name());
+        push_string_literal(&mut expr, text);
+        expr.push_str(after);
+        Filter::leaf(expr)
+    }
+
+    /// `field = value`. Text has to match exactly, including its case.
+    ///
+    /// IGDB doesn't find text that contains a backslash this way. Use
+    /// [`eq_ignore_case`](Self::eq_ignore_case) for such text.
+    pub fn eq<K: Scalar>(field: Field<Q, K>, value: impl Operand<K>) -> Filter<Q> {
         Self::scalar(field, "=", value)
     }
 
     /// `field != value`
-    pub fn ne(field: impl Into<FieldPath>, value: impl Into<FilterValue>) -> Filter<Q> {
+    pub fn ne<K: Scalar>(field: Field<Q, K>, value: impl Operand<K>) -> Filter<Q> {
         Self::scalar(field, "!=", value)
     }
 
     /// `field > value`
-    pub fn gt(field: impl Into<FieldPath>, value: impl Into<FilterValue>) -> Filter<Q> {
+    pub fn gt<K: Ordered>(field: Field<Q, K>, value: impl Operand<K>) -> Filter<Q> {
         Self::scalar(field, ">", value)
     }
 
     /// `field >= value`
-    pub fn gte(field: impl Into<FieldPath>, value: impl Into<FilterValue>) -> Filter<Q> {
+    pub fn gte<K: Ordered>(field: Field<Q, K>, value: impl Operand<K>) -> Filter<Q> {
         Self::scalar(field, ">=", value)
     }
 
     /// `field < value`
-    pub fn lt(field: impl Into<FieldPath>, value: impl Into<FilterValue>) -> Filter<Q> {
+    pub fn lt<K: Ordered>(field: Field<Q, K>, value: impl Operand<K>) -> Filter<Q> {
         Self::scalar(field, "<", value)
     }
 
     /// `field <= value`
-    pub fn lte(field: impl Into<FieldPath>, value: impl Into<FilterValue>) -> Filter<Q> {
+    pub fn lte<K: Ordered>(field: Field<Q, K>, value: impl Operand<K>) -> Filter<Q> {
         Self::scalar(field, "<=", value)
     }
 
+    /// `field ~ "text"`: the text, ignoring case.
+    #[must_use]
+    pub fn eq_ignore_case(field: Field<Q, Text>, text: &str) -> Filter<Q> {
+        Self::pattern(field, text, "", "")
+    }
+
+    /// `field ~ "text"*`: starts with the text, ignoring case.
+    #[must_use]
+    pub fn starts_with_ignore_case(field: Field<Q, Text>, text: &str) -> Filter<Q> {
+        Self::pattern(field, text, "", "*")
+    }
+
+    /// `field ~ *"text"`: ends with the text, ignoring case.
+    #[must_use]
+    pub fn ends_with_ignore_case(field: Field<Q, Text>, text: &str) -> Filter<Q> {
+        Self::pattern(field, text, "*", "")
+    }
+
+    /// `field ~ *"text"*`: contains the text, ignoring case.
+    #[must_use]
+    pub fn contains_ignore_case(field: Field<Q, Text>, text: &str) -> Filter<Q> {
+        Self::pattern(field, text, "*", "*")
+    }
+
     /// `field = null`
-    pub fn is_null(field: impl Into<FieldPath>) -> Filter<Q> {
-        Self::eq(field, FilterValue::Null)
+    #[must_use]
+    pub fn is_null<K>(field: Field<Q, K>) -> Filter<Q> {
+        Filter::leaf(format!("{} = null", field.name()))
     }
 
     /// `field != null`
-    pub fn is_not_null(field: impl Into<FieldPath>) -> Filter<Q> {
-        Self::ne(field, FilterValue::Null)
+    #[must_use]
+    pub fn is_not_null<K>(field: Field<Q, K>) -> Filter<Q> {
+        Filter::leaf(format!("{} != null", field.name()))
     }
 
     /// `field = true`
-    pub fn is_true(field: impl Into<FieldPath>) -> Filter<Q> {
-        Self::eq(field, FilterValue::Bool(true))
+    #[must_use]
+    pub fn is_true(field: Field<Q, Bool>) -> Filter<Q> {
+        Self::eq(field, true)
     }
 
     /// `field = false`
-    pub fn is_false(field: impl Into<FieldPath>) -> Filter<Q> {
-        Self::eq(field, FilterValue::Bool(false))
+    #[must_use]
+    pub fn is_false(field: Field<Q, Bool>) -> Filter<Q> {
+        Self::eq(field, false)
     }
 
-    /// `field = (v1,v2,…)` — contains at least one of these values
-    pub fn any_of(
-        field: impl Into<FieldPath>,
-        values: impl IntoIterator<Item: Into<FilterValue>>,
+    /// `field = (v1,v2,…)`: is, or for a list contains, at least one of these
+    /// values.
+    pub fn any_of<K: Elements>(
+        field: Field<Q, K>,
+        values: impl IntoIterator<Item: Operand<K::Element>>,
     ) -> Filter<Q> {
         Self::collection(field, "=", '(', ')', values)
     }
 
-    /// `field = [v1,v2,…]` — contains all of these values
-    pub fn all_of(
-        field: impl Into<FieldPath>,
-        values: impl IntoIterator<Item: Into<FilterValue>>,
+    /// `field != (v1,v2,…)`: is, or for a list contains, none of these values.
+    pub fn none_of<K: Elements>(
+        field: Field<Q, K>,
+        values: impl IntoIterator<Item: Operand<K::Element>>,
+    ) -> Filter<Q> {
+        Self::collection(field, "!=", '(', ')', values)
+    }
+
+    /// `field = [v1,v2,…]`: the list contains all of these values.
+    pub fn all_of<K>(
+        field: Field<Q, List<K>>,
+        values: impl IntoIterator<Item: Operand<K>>,
     ) -> Filter<Q> {
         Self::collection(field, "=", '[', ']', values)
     }
 
-    /// `field = {v1,v2,…}` — contains exactly these values
-    pub fn exclusive(
-        field: impl Into<FieldPath>,
-        values: impl IntoIterator<Item: Into<FilterValue>>,
+    /// `field = {v1,v2,…}`: the list contains exactly these values.
+    pub fn exclusive<K>(
+        field: Field<Q, List<K>>,
+        values: impl IntoIterator<Item: Operand<K>>,
     ) -> Filter<Q> {
         Self::collection(field, "=", '{', '}', values)
-    }
-
-    /// `field != (v1,v2,…)` — does not contain any of these values
-    pub fn none_of(
-        field: impl Into<FieldPath>,
-        values: impl IntoIterator<Item: Into<FilterValue>>,
-    ) -> Filter<Q> {
-        Self::collection(field, "!=", '(', ')', values)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use igdb_types::{Game, GameFields};
+    use chrono::{DateTime, Utc};
+    use igdb_types::{Game, GameFields, GameId, GameTypeId, GenreId};
+    use std::num::NonZeroU32;
     use std::ops::Not;
+
+    fn time(secs: i64) -> DateTime<Utc> {
+        DateTime::from_timestamp(secs, 0).unwrap()
+    }
+
+    #[test]
+    fn filter_text_comparisons_escape_the_text() {
+        let text = r#"a"\*"#;
+        for (filter, rendered) in [
+            (Condition::eq(GameFields::name, text), r#"name = "a\"\\*""#),
+            (Condition::ne(GameFields::name, text), r#"name != "a\"\\*""#),
+            (
+                Condition::eq_ignore_case(GameFields::name, text),
+                r#"name ~ "a\"\\*""#,
+            ),
+            (
+                Condition::starts_with_ignore_case(GameFields::name, text),
+                r#"name ~ "a\"\\*"*"#,
+            ),
+            (
+                Condition::ends_with_ignore_case(GameFields::name, text),
+                r#"name ~ *"a\"\\*""#,
+            ),
+            (
+                Condition::contains_ignore_case(GameFields::name, text),
+                r#"name ~ *"a\"\\*"*"#,
+            ),
+        ] {
+            assert_eq!(&*filter.render(), rendered);
+        }
+    }
+
+    #[test]
+    fn filter_text_values_can_be_listed() {
+        let slugs = ["doom".to_owned(), r#"say-"hi""#.to_owned()];
+
+        let filter = Condition::any_of(GameFields::slug, &slugs);
+
+        assert_eq!(&*filter.render(), r#"slug = ("doom","say-\"hi\"")"#);
+    }
+
+    #[test]
+    fn filter_ids_take_their_own_type_or_numbers() {
+        let id = NonZeroU32::new(7).unwrap();
+        for (filter, rendered) in [
+            (Condition::eq(GameFields::id, GameId(id)), "id = 7"),
+            (Condition::eq(GameFields::id, 7u32), "id = 7"),
+            (
+                Condition::eq(GameFields::game_type, GameTypeId(4)),
+                "game_type = 4",
+            ),
+            (
+                Condition::all_of(GameFields::genres, [GenreId(5), GenreId(12)]),
+                "genres = [5,12]",
+            ),
+            (
+                Condition::any_of(GameFields::genres, [5, 12]),
+                "genres = (5,12)",
+            ),
+        ] {
+            assert_eq!(&*filter.render(), rendered);
+        }
+    }
+
+    #[test]
+    fn filter_number_comparisons() {
+        for (filter, rendered) in [
+            (Condition::gt(GameFields::rating, 80), "rating > 80"),
+            (Condition::gte(GameFields::rating, -1), "rating >= -1"),
+            (Condition::lte(GameFields::hypes, 3), "hypes <= 3"),
+            (
+                Condition::ne(GameFields::rating_count, 0u32),
+                "rating_count != 0",
+            ),
+        ] {
+            assert_eq!(&*filter.render(), rendered);
+        }
+    }
 
     #[test]
     fn filter_eq_int() {
-        let f = Condition::<Game>::eq(&GameFields::Id, 55u32);
+        let f = Condition::<Game>::eq(GameFields::id, 55u32);
         assert_eq!(&*f.render(), "id = 55");
     }
 
     #[test]
     fn filter_lt() {
-        let f = Condition::<Game>::lt(&GameFields::FirstReleaseDate, 1_234_567_890_i64);
+        let f = Condition::<Game>::lt(GameFields::first_release_date, time(1_234_567_890));
         assert_eq!(&*f.render(), "first_release_date < 1234567890");
     }
 
     #[test]
     fn filter_is_null() {
-        let f = Condition::<Game>::is_null(&GameFields::VersionParent);
+        let f = Condition::<Game>::is_null(GameFields::version_parent);
         assert_eq!(&*f.render(), "version_parent = null");
     }
 
     #[test]
     fn filter_is_not_null() {
-        let f = Condition::<Game>::is_not_null(&GameFields::VersionParent);
+        let f = Condition::<Game>::is_not_null(GameFields::version_parent);
         assert_eq!(&*f.render(), "version_parent != null");
     }
 
     #[test]
     fn filter_any_of() {
-        let f = Condition::<Game>::any_of(&GameFields::GameType, [0u32, 4, 8, 9]);
+        let f = Condition::<Game>::any_of(GameFields::game_type, [0u32, 4, 8, 9]);
         assert_eq!(&*f.render(), "game_type = (0,4,8,9)");
     }
 
     #[test]
     fn filter_all_of() {
-        let f = Condition::<Game>::all_of(&GameFields::Genres, [1u32, 2, 3]);
+        let f = Condition::<Game>::all_of(GameFields::genres, [1u32, 2, 3]);
         assert_eq!(&*f.render(), "genres = [1,2,3]");
     }
 
     #[test]
     fn filter_exclusive() {
-        let f = Condition::<Game>::exclusive(&GameFields::Genres, [1u32, 2]);
+        let f = Condition::<Game>::exclusive(GameFields::genres, [1u32, 2]);
         assert_eq!(&*f.render(), "genres = {1,2}");
     }
 
     #[test]
     fn filter_none_of() {
-        let f = Condition::<Game>::none_of(&GameFields::Genres, [1u32, 2, 3]);
+        let f = Condition::<Game>::none_of(GameFields::genres, [1u32, 2, 3]);
         assert_eq!(&*f.render(), "genres != (1,2,3)");
     }
 
     #[test]
     fn filter_and_chain() {
-        let a = Condition::<Game>::eq(&GameFields::Id, 1u32);
-        let b = Condition::<Game>::eq(&GameFields::Id, 2u32);
-        let c = Condition::<Game>::eq(&GameFields::Id, 3u32);
+        let a = Condition::<Game>::eq(GameFields::id, 1u32);
+        let b = Condition::<Game>::eq(GameFields::id, 2u32);
+        let c = Condition::<Game>::eq(GameFields::id, 3u32);
         let f = a.and(b).and(c);
         assert_eq!(&*f.render(), "id = 1 & id = 2 & id = 3");
     }
 
     #[test]
     fn filter_or_chain() {
-        let a = Condition::<Game>::eq(&GameFields::Id, 1u32);
-        let b = Condition::<Game>::eq(&GameFields::Id, 2u32);
-        let c = Condition::<Game>::eq(&GameFields::Id, 3u32);
+        let a = Condition::<Game>::eq(GameFields::id, 1u32);
+        let b = Condition::<Game>::eq(GameFields::id, 2u32);
+        let c = Condition::<Game>::eq(GameFields::id, 3u32);
         let f = a.or(b).or(c);
         assert_eq!(&*f.render(), "id = 1 | id = 2 | id = 3");
     }
 
     #[test]
     fn filter_or_inside_and() {
-        let a = Condition::<Game>::eq(&GameFields::Id, 1u32);
-        let b = Condition::<Game>::eq(&GameFields::Id, 2u32);
-        let c = Condition::<Game>::eq(&GameFields::Id, 3u32);
+        let a = Condition::<Game>::eq(GameFields::id, 1u32);
+        let b = Condition::<Game>::eq(GameFields::id, 2u32);
+        let c = Condition::<Game>::eq(GameFields::id, 3u32);
         // (a | b).and(c) => "(a | b) & c"
         let f = a.or(b).and(c);
         assert_eq!(&*f.render(), "(id = 1 | id = 2) & id = 3");
@@ -403,9 +558,9 @@ mod tests {
 
     #[test]
     fn filter_and_inside_or() {
-        let a = Condition::<Game>::eq(&GameFields::Id, 1u32);
-        let b = Condition::<Game>::eq(&GameFields::Id, 2u32);
-        let c = Condition::<Game>::eq(&GameFields::Id, 3u32);
+        let a = Condition::<Game>::eq(GameFields::id, 1u32);
+        let b = Condition::<Game>::eq(GameFields::id, 2u32);
+        let c = Condition::<Game>::eq(GameFields::id, 3u32);
         // (a & b).or(c) => "a & b | c" (no extra parens needed)
         let f = a.and(b).or(c);
         assert_eq!(&*f.render(), "id = 1 & id = 2 | id = 3");
@@ -413,7 +568,7 @@ mod tests {
 
     #[test]
     fn filter_not() {
-        let a = Condition::<Game>::eq(&GameFields::Id, 1u32);
+        let a = Condition::<Game>::eq(GameFields::id, 1u32);
         let f = a.not();
         assert_eq!(&*f.render(), "!(id = 1)");
     }
@@ -434,7 +589,7 @@ mod tests {
 
     #[test]
     fn filter_eq_i64() {
-        let f = Condition::<Game>::eq(&GameFields::Id, 42_i64);
-        assert_eq!(&*f.render(), "id = 42");
+        let f = Condition::<Game>::eq(GameFields::hypes, 42_i64);
+        assert_eq!(&*f.render(), "hypes = 42");
     }
 }

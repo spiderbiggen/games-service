@@ -34,13 +34,10 @@ async fn main() {
     let end = start + Months::new(12);
 
     let limit = Limit::MAX;
-    let filter = Condition::gte(&GameFields::FirstReleaseDate, start.timestamp())
-        .and(Condition::lt(
-            &GameFields::FirstReleaseDate,
-            end.timestamp(),
-        ))
-        .and(Condition::any_of(&GameFields::GameType, [0u32, 4, 8, 9]))
-        .and(Condition::is_null(&GameFields::VersionParent));
+    let filter = Condition::gte(GameFields::first_release_date, start)
+        .and(Condition::lt(GameFields::first_release_date, end))
+        .and(Condition::any_of(GameFields::game_type, [0, 4, 8, 9]))
+        .and(Condition::is_null(GameFields::version_parent));
     let builder = QueryBuilder::new()
         .fields(Game::core_fields())
         .fields(&[

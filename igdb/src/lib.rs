@@ -5,7 +5,8 @@ pub mod models;
 use crate::error::{BuilderError, Error};
 use crate::models::AccessToken;
 use governor::{DefaultDirectRateLimiter, Quota, RateLimiter};
-pub use igdb_core::{AsStr, QueryFields};
+use igdb_core::push_string_literal;
+pub use igdb_core::{AsStr, Field, FieldType, Operand, QueryFields, kind};
 use igdb_types::{Game, GameType, Genre, Platform, PopularityPrimitive};
 use reqwest::StatusCode;
 use rustc_hash::FxHashSet;
@@ -20,7 +21,7 @@ use tokio::sync::RwLock;
 use tracing::warn;
 use url::Url;
 
-pub use filter::{Condition, FieldPath, Filter, FilterValue};
+pub use filter::{Condition, FieldPath, Filter};
 
 /// 4 requests per second
 pub const IGDB_RATE_LIMIT: Quota =
@@ -584,19 +585,6 @@ impl<Q: QueryFields> QueryBuilder<Q> {
 
         query
     }
-}
-
-/// Appends `text` to `query` as a quoted Apicalypse string. Backslashes and double
-/// quotes are escaped, so that the text can't end the string early.
-fn push_string_literal(query: &mut String, text: &str) {
-    query.push('"');
-    for character in text.chars() {
-        if matches!(character, '"' | '\\') {
-            query.push('\\');
-        }
-        query.push(character);
-    }
-    query.push('"');
 }
 
 #[cfg(test)]
@@ -1281,7 +1269,7 @@ mod tests {
     #[test]
     fn query_builder_filter_typed() {
         use crate::filter::Condition;
-        let f = Condition::<Game>::eq(&GameFields::Id, 55u32);
+        let f = Condition::<Game>::eq(GameFields::id, 55u32);
         let builder = QueryBuilder::<Game>::new().filter(&f);
         assert_eq!(builder.build(), "where id = 55;");
     }
