@@ -69,6 +69,13 @@ The service syncs in the background on startup, and again `SYNC_INTERVAL_HOURS` 
 - Until a sync has succeeded, all matching games are fetched. After that, only games updated or released since the last successful sync are fetched.
 - A run only counts as successful if every game request and save worked, so the next run covers anything a failed one missed.
 - Syncing never deletes games. Deletions only arrive through the webhook.
+- Popularity changes without games being updated, so it is replaced in full at the start of every run. The old values are kept if any request fails, or if IGDB returns nothing or less than half as many values as are stored. A popularity failure doesn't affect the rest of the run. If IGDB's data really has shrunk that much, empty the `game_popularity` table to accept it.
+
+### Upgrading to popularity data
+
+The migration that adds popularity, game modes and themes makes the next sync fetch all games again, to fill in the modes and themes of stored games. It is retried until a run succeeds. Stored games that no longer pass the filters below are not fetched again, so they get no modes or themes.
+
+Stop the old version before starting the new one. Otherwise, a sync it still has running can cancel the full resync.
 
 Only released games of these IGDB game types are stored, and games with a `version_parent` (editions and versions of other games) are excluded:
 

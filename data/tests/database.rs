@@ -6,7 +6,7 @@
 
 use chrono::{DateTime, Utc};
 use data::{ListGamesQuery, PgPool, SortField, SortOrder};
-use domain::{Game, GameId, GameTypeId};
+use domain::{Game, GameId, GamePopularity, GameTypeId};
 use std::num::NonZeroU32;
 
 fn timestamp(seconds: i64) -> DateTime<Utc> {
@@ -24,6 +24,8 @@ fn game(id: u32, name: &str) -> Game {
         cover_image_id: None,
         genre_ids: Vec::new(),
         platform_ids: Vec::new(),
+        game_mode_ids: Vec::new(),
+        theme_ids: Vec::new(),
         first_release_date: timestamp(i64::from(id)),
         total_rating: None,
         total_rating_count: None,
@@ -63,6 +65,8 @@ async fn stored_game_is_returned_unchanged(pool: PgPool) {
         cover_image_id: Some("cover".to_owned()),
         genre_ids: vec![4, 5],
         platform_ids: vec![6],
+        game_mode_ids: vec![1, 2],
+        theme_ids: vec![17],
         total_rating: Some(87.5),
         total_rating_count: Some(12),
         created_at: timestamp(10),
@@ -238,4 +242,47 @@ async fn every_sort_runs_with_no_filters_and_with_all_of_them(pool: PgPool) {
             }
         }
     }
+}
+
+fn popularity(game_id: u32, popularity: f64) -> GamePopularity {
+    GamePopularity {
+        game_id: GameId(NonZeroU32::new(game_id).unwrap()),
+        popularity,
+    }
+}
+
+async fn stored_popularity(pool: &PgPool) -> Vec<(i32, f64)> {
+    sqlx::query_as("SELECT game_id, popularity FROM game_popularity ORDER BY game_id")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test]
+#[ignore = "needs PostgreSQL"]
+async fn popularity_is_replaced_as_a_whole(pool: PgPool) {
+    data::replace_popularity(&pool, &[popularity(1, 0.5), popularity(2, 0.25)])
+        .await
+        .unwrap();
+
+    data::replace_popularity(&pool, &[popularity(2, 0.75), popularity(3, 0.125)])
+        .await
+        .unwrap();
+
+    assert_eq!(stored_popularity(&pool).await, [(2, 0.75), (3, 0.125)]);
+    assert_eq!(data::count_popularity(&pool).await.unwrap(), 2);
+}
+
+#[sqlx::test]
+#[ignore = "needs PostgreSQL"]
+async fn failed_popularity_replacement_keeps_the_old_values(pool: PgPool) {
+    data::replace_popularity(&pool, &[popularity(1, 0.5)])
+        .await
+        .unwrap();
+
+    // The repeated game breaks the primary key after the old rows were deleted.
+    let result = data::replace_popularity(&pool, &[popularity(2, 0.25), popularity(2, 0.75)]).await;
+
+    assert!(result.is_err());
+    assert_eq!(stored_popularity(&pool).await, [(1, 0.5)]);
 }

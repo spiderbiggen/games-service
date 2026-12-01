@@ -32,6 +32,13 @@ pub struct Platform {
     pub name: String,
 }
 
+/// How popular a game is. Higher is more popular.
+#[derive(Debug, Copy, Clone)]
+pub struct GamePopularity {
+    pub game_id: GameId,
+    pub popularity: f64,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Game {
     pub id: GameId,
@@ -42,6 +49,12 @@ pub struct Game {
     pub cover_image_id: Option<String>,
     pub genre_ids: Vec<u32>,
     pub platform_ids: Vec<u32>,
+    /// IGDB game mode ids. Used for filtering and not part of the API response.
+    #[serde(skip_serializing)]
+    pub game_mode_ids: Vec<u32>,
+    /// IGDB theme ids. Used for filtering and not part of the API response.
+    #[serde(skip_serializing)]
+    pub theme_ids: Vec<u32>,
     pub first_release_date: DateTime<Utc>,
     pub total_rating: Option<f64>,
     pub total_rating_count: Option<u32>,
