@@ -1,4 +1,1 @@
-**/*.sql eol=lf
-**/*.rs eol=lf
-**/.sqlx/*.json eol=lf
-.gitattributes eol=lf
+* text=auto eol=lf
