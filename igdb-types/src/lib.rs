@@ -1,7 +1,7 @@
 use chrono::serde::ts_seconds_option::deserialize as ts_seconds_option;
 use chrono::{DateTime, Utc};
 use igdb_core::{Endpoint, FieldType, Operand, QueryFields, kind};
-use igdb_field_derive::FieldNames;
+use igdb_field_derive::{FieldNames, SparseDebug};
 use serde::{Deserialize, Serialize};
 use std::fmt::Debug;
 use std::num::NonZeroU32;
@@ -103,7 +103,7 @@ impl FieldType for CoverRef {
     type Kind = kind::Id<CoverRef>;
 }
 
-#[derive(Serialize, Deserialize, FieldNames)]
+#[derive(Serialize, Deserialize, FieldNames, SparseDebug)]
 pub struct Game {
     pub id: GameId,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -283,6 +283,7 @@ pub struct Game {
     pub updated_at: Option<DateTime<Utc>>,
     /// The website address (URL) of the item
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[sparse_debug(as_str)]
     pub url: Option<Url>,
     /// If a version, this is the main game
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -325,181 +326,7 @@ impl Endpoint for Game {
     const PATH: &'static str = "games";
 }
 
-impl Debug for Game {
-    #[allow(clippy::too_many_lines)]
-    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let mut f = fmt.debug_struct("Game");
-        f.field("id", &self.id);
-        if let Some(name) = &self.name {
-            f.field("name", name);
-        }
-        if let Some(slug) = &self.slug {
-            f.field("slug", slug);
-        }
-        if let Some(game_type) = &self.game_type {
-            f.field("game_type", game_type);
-        }
-        if let Some(created_at) = &self.created_at {
-            f.field("created_at", created_at);
-        }
-        if let Some(updated_at) = &self.updated_at {
-            f.field("updated_at", updated_at);
-        }
-        if let Some(url) = &self.url {
-            f.field("url", &url.as_str());
-        }
-        if let Some(checksum) = &self.checksum {
-            f.field("checksum", checksum);
-        }
-        if !self.age_ratings.is_empty() {
-            f.field("age_ratings", &self.age_ratings);
-        }
-        if let Some(aggregated_rating) = &self.aggregated_rating {
-            f.field("aggregated_rating", aggregated_rating);
-        }
-        if let Some(aggregated_rating_count) = &self.aggregated_rating_count {
-            f.field("aggregated_rating_count", aggregated_rating_count);
-        }
-        if !self.alternative_names.is_empty() {
-            f.field("alternative_names", &self.alternative_names);
-        }
-        if !self.artworks.is_empty() {
-            f.field("artworks", &self.artworks);
-        }
-        if !self.bundles.is_empty() {
-            f.field("bundles", &self.bundles);
-        }
-        if !self.collections.is_empty() {
-            f.field("collections", &self.collections);
-        }
-        if let Some(cover) = &self.cover {
-            f.field("cover", cover);
-        }
-        if !self.dlcs.is_empty() {
-            f.field("dlcs", &self.dlcs);
-        }
-        if !self.expanded_games.is_empty() {
-            f.field("expanded_games", &self.expanded_games);
-        }
-        if !self.expansions.is_empty() {
-            f.field("expansions", &self.expansions);
-        }
-        if !self.external_games.is_empty() {
-            f.field("external_games", &self.external_games);
-        }
-        if let Some(first_release_date) = &self.first_release_date {
-            f.field("first_release_date", first_release_date);
-        }
-        if !self.forks.is_empty() {
-            f.field("forks", &self.forks);
-        }
-        if let Some(franchise) = &self.franchise {
-            f.field("franchise", franchise);
-        }
-        if !self.franchises.is_empty() {
-            f.field("franchises", &self.franchises);
-        }
-        if !self.game_engines.is_empty() {
-            f.field("game_engines", &self.game_engines);
-        }
-        if !self.game_localizations.is_empty() {
-            f.field("game_localizations", &self.game_localizations);
-        }
-        if !self.game_modes.is_empty() {
-            f.field("game_modes", &self.game_modes);
-        }
-        if !self.genres.is_empty() {
-            f.field("genres", &self.genres);
-        }
-        if let Some(hypes) = &self.hypes {
-            f.field("hypes", hypes);
-        }
-        if !self.involved_companies.is_empty() {
-            f.field("involved_companies", &self.involved_companies);
-        }
-        if !self.keywords.is_empty() {
-            f.field("keywords", &self.keywords);
-        }
-        if !self.language_supports.is_empty() {
-            f.field("language_supports", &self.language_supports);
-        }
-        if !self.multiplayer_modes.is_empty() {
-            f.field("multiplayer_modes", &self.multiplayer_modes);
-        }
-        if let Some(parent_game) = &self.parent_game {
-            f.field("parent_game", parent_game);
-        }
-        if !self.platforms.is_empty() {
-            f.field("platforms", &self.platforms);
-        }
-        if !self.player_perspectives.is_empty() {
-            f.field("player_perspectives", &self.player_perspectives);
-        }
-        if !self.ports.is_empty() {
-            f.field("ports", &self.ports);
-        }
-        if let Some(rating) = &self.rating {
-            f.field("rating", rating);
-        }
-        if let Some(rating_count) = &self.rating_count {
-            f.field("rating_count", rating_count);
-        }
-        if !self.release_dates.is_empty() {
-            f.field("release_dates", &self.release_dates);
-        }
-        if !self.remakes.is_empty() {
-            f.field("remakes", &self.remakes);
-        }
-        if !self.remasters.is_empty() {
-            f.field("remasters", &self.remasters);
-        }
-        if !self.screenshots.is_empty() {
-            f.field("screenshots", &self.screenshots);
-        }
-        if !self.similar_games.is_empty() {
-            f.field("similar_games", &self.similar_games);
-        }
-        if !self.standalone_expansions.is_empty() {
-            f.field("standalone_expansions", &self.standalone_expansions);
-        }
-        if let Some(game_status) = &self.game_status {
-            f.field("game_status", &game_status);
-        }
-        if let Some(storyline) = &self.storyline {
-            f.field("storyline", storyline);
-        }
-        if let Some(summary) = &self.summary {
-            f.field("summary", summary);
-        }
-        if !self.tags.is_empty() {
-            f.field("tags", &self.tags);
-        }
-        if !self.themes.is_empty() {
-            f.field("themes", &self.themes);
-        }
-        if let Some(total_rating) = &self.total_rating {
-            f.field("total_rating", &total_rating);
-        }
-        if let Some(total_rating_count) = self.total_rating_count {
-            f.field("total_rating_count", &total_rating_count);
-        }
-        if let Some(version_parent) = &self.version_parent {
-            f.field("version_parent", version_parent);
-        }
-        if let Some(version_title) = &self.version_title {
-            f.field("version_title", version_title);
-        }
-        if !self.videos.is_empty() {
-            f.field("videos", &self.videos);
-        }
-        if !self.websites.is_empty() {
-            f.field("websites", &self.websites);
-        }
-        f.finish()
-    }
-}
-
-#[derive(Serialize, Deserialize, FieldNames)]
+#[derive(Serialize, Deserialize, FieldNames, SparseDebug)]
 pub struct Genre {
     pub id: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -521,21 +348,7 @@ impl Endpoint for Genre {
     const PATH: &'static str = "genres";
 }
 
-impl Debug for Genre {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let mut dbg = f.debug_struct("Genre");
-        dbg.field("id", &self.id);
-        if let Some(name) = &self.name {
-            dbg.field("name", name);
-        }
-        if let Some(checksum) = &self.checksum {
-            dbg.field("checksum", checksum);
-        }
-        dbg.finish()
-    }
-}
-
-#[derive(Serialize, Deserialize, FieldNames)]
+#[derive(Serialize, Deserialize, FieldNames, SparseDebug)]
 pub struct Platform {
     pub id: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -557,22 +370,8 @@ impl Endpoint for Platform {
     const PATH: &'static str = "platforms";
 }
 
-impl Debug for Platform {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let mut dbg = f.debug_struct("Platform");
-        dbg.field("id", &self.id);
-        if let Some(name) = &self.name {
-            dbg.field("name", name);
-        }
-        if let Some(checksum) = &self.checksum {
-            dbg.field("checksum", checksum);
-        }
-        dbg.finish()
-    }
-}
-
 /// A single popularity value of a game (an IGDB `PopScore` primitive).
-#[derive(Serialize, Deserialize, FieldNames)]
+#[derive(Serialize, Deserialize, FieldNames, SparseDebug)]
 pub struct PopularityPrimitive {
     pub id: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -609,27 +408,7 @@ impl Endpoint for PopularityPrimitive {
     const PATH: &'static str = "popularity_primitives";
 }
 
-impl Debug for PopularityPrimitive {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let mut dbg = f.debug_struct("PopularityPrimitive");
-        dbg.field("id", &self.id);
-        if let Some(game_id) = &self.game_id {
-            dbg.field("game_id", game_id);
-        }
-        if let Some(popularity_type) = &self.popularity_type {
-            dbg.field("popularity_type", popularity_type);
-        }
-        if let Some(value) = &self.value {
-            dbg.field("value", value);
-        }
-        if let Some(calculated_at) = &self.calculated_at {
-            dbg.field("calculated_at", calculated_at);
-        }
-        dbg.finish()
-    }
-}
-
-#[derive(Serialize, Deserialize, FieldNames)]
+#[derive(Serialize, Deserialize, FieldNames, SparseDebug)]
 pub struct GameType {
     pub id: GameTypeId,
     #[serde(rename = "type")]
@@ -659,22 +438,51 @@ impl Endpoint for GameType {
     const PATH: &'static str = "game_types";
 }
 
-impl Debug for GameType {
-    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let mut f = fmt.debug_struct("GameType");
-        f.field("id", &self.id);
-        if let Some(r#type) = &self.r#type {
-            f.field("type", r#type);
-        }
-        if let Some(created_at) = &self.created_at {
-            f.field("created_at", created_at);
-        }
-        if let Some(updated_at) = &self.updated_at {
-            f.field("updated_at", updated_at);
-        }
-        if let Some(checksum) = &self.checksum {
-            f.field("checksum", checksum);
-        }
-        f.finish()
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde::de::DeserializeOwned;
+
+    /// The `Debug` output of the model that `json` decodes to.
+    fn debug<M: DeserializeOwned + Debug>(json: &str) -> String {
+        format!("{:?}", serde_json::from_str::<M>(json).unwrap())
+    }
+
+    #[test]
+    fn debug_leaves_out_the_fields_without_a_value() {
+        assert_eq!(debug::<Game>(r#"{"id": 7}"#), "Game { id: 7 }");
+        assert_eq!(debug::<Genre>(r#"{"id": 7}"#), "Genre { id: 7 }");
+        assert_eq!(debug::<Platform>(r#"{"id": 7}"#), "Platform { id: 7 }");
+        assert_eq!(
+            debug::<PopularityPrimitive>(r#"{"id": 7}"#),
+            "PopularityPrimitive { id: 7 }"
+        );
+        assert_eq!(debug::<GameType>(r#"{"id": 7}"#), "GameType { id: 7 }");
+    }
+
+    #[test]
+    fn debug_shows_the_fields_with_a_value() {
+        assert_eq!(
+            debug::<Genre>(r#"{"id": 7, "name": "Shooter"}"#),
+            r#"Genre { id: 7, name: "Shooter" }"#
+        );
+        assert_eq!(
+            debug::<GameType>(r#"{"id": 1, "type": "Main Game", "created_at": 0}"#),
+            r#"GameType { id: 1, type: "Main Game", created_at: 1970-01-01T00:00:00Z }"#
+        );
+        assert_eq!(
+            debug::<PopularityPrimitive>(r#"{"id": 7, "popularity_type": 3, "value": 0.5}"#),
+            "PopularityPrimitive { id: 7, popularity_type: 3, value: 0.5 }"
+        );
+    }
+
+    #[test]
+    fn debug_of_a_game_shows_lists_and_prints_the_url_as_text() {
+        let json = r#"{"id": 7, "name": "Doom", "genres": [5, 12], "themes": [],
+            "url": "https://www.igdb.com/games/doom", "rating": 0.0}"#;
+        assert_eq!(
+            debug::<Game>(json),
+            r#"Game { id: 7, genres: [5, 12], name: "Doom", rating: 0.0, url: "https://www.igdb.com/games/doom" }"#
+        );
     }
 }
