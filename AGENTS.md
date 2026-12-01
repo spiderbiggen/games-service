@@ -40,7 +40,7 @@ A new IGDB entity needs a struct in `igdb-types` with `FieldNames`, a `QueryFiel
 
 ### Sync
 
-`sync::run_sync` runs in a background task at startup and then every interval. Popularity is synced first (see below). Genres, platforms and game types are fetched in full each time. Games are fetched in full on the first run, and afterwards only those updated or released since `sync_state.last_games_sync_at`. Four workers page through games at interleaved offsets and send pages to a single consumer that upserts them.
+`sync::run_sync` runs in a background task at startup and then every interval. Popularity is synced first (see below). Genres, platforms and game types are fetched in full each time. Games are fetched in full on the first run, and afterwards only those updated or released since `sync_state.last_games_sync_at`. Games are paged by id, never by offset, so that a game removed during a sync can't make it skip another one. If the first page is full, the remaining ids are split into ranges, the last without an upper bound, which four workers page through. They send pages to a single consumer that upserts them.
 
 Only game types 0, 4, 8 and 9 (main game, standalone expansion, remake, remaster) with no `version_parent` and a release date in the past are fetched.
 
