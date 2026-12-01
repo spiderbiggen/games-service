@@ -1,3 +1,4 @@
-**/sqlx-data.json eol=lf
 **/*.sql eol=lf
 **/*.rs eol=lf
+**/.sqlx/*.json eol=lf
+.gitattributes eol=lf
