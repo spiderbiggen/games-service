@@ -11,7 +11,9 @@ pub fn setup() -> Igdb<'static> {
         let client_secret = client_secret();
         (client_id, client_secret)
     });
-    Igdb::new_with_governor(client_id, client_secret, governor()).unwrap()
+    Igdb::new(client_id, client_secret)
+        .unwrap()
+        .with_governor(governor())
 }
 
 fn governor() -> Arc<DefaultDirectRateLimiter> {

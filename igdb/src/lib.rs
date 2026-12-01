@@ -146,27 +146,20 @@ pub struct Igdb<'config> {
 }
 
 impl<'config> Igdb<'config> {
+    /// Creates a client for the live API, with a rate limiter of its own that
+    /// allows [`IGDB_RATE_LIMIT`].
+    ///
+    /// # Errors
+    /// If the client ID can't be sent in a header, or the HTTP client can't be
+    /// initialized.
     pub fn new(client_id: &'config str, client_secret: &'config str) -> Result<Self, BuilderError> {
-        Self::new_with_governor(
-            client_id,
-            client_secret,
-            Arc::new(RateLimiter::direct(IGDB_RATE_LIMIT)),
-        )
-    }
-
-    pub fn new_with_governor(
-        client_id: &'config str,
-        client_secret: &'config str,
-        governor: Arc<DefaultDirectRateLimiter>,
-    ) -> Result<Self, BuilderError> {
         let client = client_builder(CONNECT_TIMEOUT, REQUEST_TIMEOUT);
-        Self::build(client_id, client_secret, governor, client)
+        Self::build(client_id, client_secret, client)
     }
 
     fn build(
         client_id: &'config str,
         client_secret: &'config str,
-        governor: Arc<DefaultDirectRateLimiter>,
         client: reqwest::ClientBuilder,
     ) -> Result<Self, BuilderError> {
         let mut header_map = reqwest::header::HeaderMap::with_capacity(1);
@@ -177,11 +170,19 @@ impl<'config> Igdb<'config> {
             client_id,
             client_secret,
             client,
-            governor,
+            governor: Arc::new(RateLimiter::direct(IGDB_RATE_LIMIT)),
             access_token: Arc::new(RwLock::new(None)),
             api_url: API_URL.into(),
             token_url: TOKEN_URL.into(),
         })
+    }
+
+    /// Limits API requests with `governor`, so that clients given the same one
+    /// share its limit.
+    #[must_use]
+    pub fn with_governor(mut self, governor: Arc<DefaultDirectRateLimiter>) -> Self {
+        self.governor = governor;
+        self
     }
 
     /// Sends API requests to `url` instead of `https://api.igdb.com/v4`. The
@@ -673,9 +674,8 @@ mod tests {
             }
         });
 
-        let governor = Arc::new(RateLimiter::direct(IGDB_RATE_LIMIT));
         let client = client_builder(CONNECT_TIMEOUT, REQUEST_TIMEOUT).no_proxy();
-        let igdb = Igdb::build("id", SECRET, governor, client)
+        let igdb = Igdb::build("id", SECRET, client)
             .unwrap()
             .with_api_url(&format!("http://{address}/v4"))
             .unwrap()
@@ -875,6 +875,19 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn only_clients_given_the_same_governor_share_it() {
+        let governor = Arc::new(RateLimiter::direct(IGDB_RATE_LIMIT));
+        let client = || Igdb::new("id", SECRET).unwrap();
+
+        let first = client().with_governor(Arc::clone(&governor));
+        let second = client().with_governor(Arc::clone(&governor));
+
+        assert!(Arc::ptr_eq(&first.governor, &governor));
+        assert!(Arc::ptr_eq(&second.governor, &governor));
+        assert!(!Arc::ptr_eq(&client().governor, &client().governor));
     }
 
     #[test]
