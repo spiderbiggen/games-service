@@ -18,6 +18,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::RwLock;
 use tracing::warn;
+use url::Url;
 
 pub use filter::{Condition, FieldPath, Filter, FilterValue};
 
@@ -25,6 +26,7 @@ pub use filter::{Condition, FieldPath, Filter, FilterValue};
 pub const IGDB_RATE_LIMIT: Quota =
     Quota::per_second(NonZeroU32::new(4).expect("4 requests per second is a valid rate limit"));
 
+const API_URL: &str = "https://api.igdb.com/v4";
 const TOKEN_URL: &str = "https://id.twitch.tv/oauth2/token";
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -66,6 +68,19 @@ async fn request_token(
     }
     .await
     .map_err(reqwest::Error::without_url)
+}
+
+/// Parses `url`, rejecting it unless it's an `http` or `https` URL without a
+/// query or fragment.
+fn parse_address(url: &str) -> Result<Url, BuilderError> {
+    let url = Url::parse(url)?;
+    if !matches!(url.scheme(), "http" | "https")
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(BuilderError::UnsupportedUrl);
+    }
+    Ok(url)
 }
 
 /// Returns the token in `cache` unless it's missing or expires within 5 seconds.
@@ -126,37 +141,87 @@ pub struct Igdb<'config> {
     client: reqwest::Client,
     governor: Arc<DefaultDirectRateLimiter>,
     access_token: Arc<RwLock<Option<AccessToken>>>,
+    api_url: Arc<str>,
     token_url: Arc<str>,
 }
 
 impl<'config> Igdb<'config> {
+    /// Creates a client for the live API, with a rate limiter of its own that
+    /// allows [`IGDB_RATE_LIMIT`].
+    ///
+    /// # Errors
+    /// If the client ID can't be sent in a header, or the HTTP client can't be
+    /// initialized.
     pub fn new(client_id: &'config str, client_secret: &'config str) -> Result<Self, BuilderError> {
-        Self::new_with_governor(
-            client_id,
-            client_secret,
-            Arc::new(RateLimiter::direct(IGDB_RATE_LIMIT)),
-        )
+        let client = client_builder(CONNECT_TIMEOUT, REQUEST_TIMEOUT);
+        Self::build(client_id, client_secret, client)
     }
 
-    pub fn new_with_governor(
+    fn build(
         client_id: &'config str,
         client_secret: &'config str,
-        governor: Arc<DefaultDirectRateLimiter>,
+        client: reqwest::ClientBuilder,
     ) -> Result<Self, BuilderError> {
         let mut header_map = reqwest::header::HeaderMap::with_capacity(1);
         header_map.insert("Client-ID", client_id.parse()?);
-        let client = client_builder(CONNECT_TIMEOUT, REQUEST_TIMEOUT)
-            .default_headers(header_map)
-            .build()?;
+        let client = client.default_headers(header_map).build()?;
 
         Ok(Self {
             client_id,
             client_secret,
             client,
-            governor,
+            governor: Arc::new(RateLimiter::direct(IGDB_RATE_LIMIT)),
             access_token: Arc::new(RwLock::new(None)),
+            api_url: API_URL.into(),
             token_url: TOKEN_URL.into(),
         })
+    }
+
+    /// Limits API requests with `governor`, so that clients given the same one
+    /// share its limit.
+    #[must_use]
+    pub fn with_governor(mut self, governor: Arc<DefaultDirectRateLimiter>) -> Self {
+        self.governor = governor;
+        self
+    }
+
+    /// Sends API requests to `url` instead of `https://api.igdb.com/v4`. The
+    /// endpoint names, such as `games`, are appended to it.
+    ///
+    /// Those requests carry the client ID and the access token, so only use an
+    /// address you trust with them.
+    ///
+    /// # Errors
+    /// If `url` isn't an `http` or `https` URL, or has a query or fragment.
+    ///
+    /// # Example
+    /// ```
+    /// use ::igdb::Igdb;
+    ///
+    /// # fn main() -> Result<(), ::igdb::error::BuilderError> {
+    /// let igdb = Igdb::new("client id", "client secret")?
+    ///     .with_api_url("http://localhost:8080/v4")?
+    ///     .with_token_url("http://localhost:8080/oauth2/token")?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn with_api_url(mut self, url: &str) -> Result<Self, BuilderError> {
+        self.api_url = parse_address(url)?.as_str().trim_end_matches('/').into();
+        Ok(self)
+    }
+
+    /// Requests access tokens from `url` instead of Twitch. The client then has
+    /// a token cache of its own, which earlier clones don't share.
+    ///
+    /// The client ID and **client secret** are sent to this address, so only use
+    /// one you trust with them.
+    ///
+    /// # Errors
+    /// If `url` isn't an `http` or `https` URL, or has a query or fragment.
+    pub fn with_token_url(mut self, url: &str) -> Result<Self, BuilderError> {
+        self.token_url = parse_address(url)?.as_str().into();
+        self.access_token = Arc::new(RwLock::new(None));
+        Ok(self)
     }
 
     async fn ensure_authenticated(&self) -> Result<Arc<str>, reqwest::Error> {
@@ -190,15 +255,17 @@ impl<'config> Igdb<'config> {
         Ok(response)
     }
 
+    /// Makes a request to the API endpoint with the name `endpoint`.
     async fn post_json<T: DeserializeOwned>(
         &self,
-        url: &str,
+        endpoint: &str,
         body: Option<String>,
     ) -> Result<T, Error> {
-        let mut response = self.send(url, body.as_deref()).await?;
+        let url = format!("{}/{endpoint}", self.api_url);
+        let mut response = self.send(&url, body.as_deref()).await?;
         if response.status() == StatusCode::UNAUTHORIZED {
             warn!("IGDB rejected the access token, trying again with a new one");
-            response = self.send(url, body.as_deref()).await?;
+            response = self.send(&url, body.as_deref()).await?;
         }
         Ok(response.error_for_status()?.json().await?)
     }
@@ -207,45 +274,40 @@ impl<'config> Igdb<'config> {
         &self,
         query_builder: Option<&QueryBuilder<Game>>,
     ) -> Result<Vec<Game>, Error> {
-        let url = "https://api.igdb.com/v4/games";
         let body = query_builder.map(QueryBuilder::build);
-        self.post_json(url, body).await
+        self.post_json("games", body).await
     }
 
     pub async fn game_types(
         &self,
         query_builder: Option<&QueryBuilder<GameType>>,
     ) -> Result<Vec<GameType>, Error> {
-        let url = "https://api.igdb.com/v4/game_types";
         let body = query_builder.map(QueryBuilder::build);
-        self.post_json(url, body).await
+        self.post_json("game_types", body).await
     }
 
     pub async fn genres(
         &self,
         query_builder: Option<&QueryBuilder<Genre>>,
     ) -> Result<Vec<Genre>, Error> {
-        let url = "https://api.igdb.com/v4/genres";
         let body = query_builder.map(QueryBuilder::build);
-        self.post_json(url, body).await
+        self.post_json("genres", body).await
     }
 
     pub async fn popularity_primitives(
         &self,
         query_builder: Option<&QueryBuilder<PopularityPrimitive>>,
     ) -> Result<Vec<PopularityPrimitive>, Error> {
-        let url = "https://api.igdb.com/v4/popularity_primitives";
         let body = query_builder.map(QueryBuilder::build);
-        self.post_json(url, body).await
+        self.post_json("popularity_primitives", body).await
     }
 
     pub async fn platforms(
         &self,
         query_builder: Option<&QueryBuilder<Platform>>,
     ) -> Result<Vec<Platform>, Error> {
-        let url = "https://api.igdb.com/v4/platforms";
         let body = query_builder.map(QueryBuilder::build);
-        self.post_json(url, body).await
+        self.post_json("platforms", body).await
     }
 }
 
@@ -536,10 +598,7 @@ mod tests {
 
     /// Answers one request with `status` and `body`. Returns the URL to call and
     /// the request line and body it receives.
-    fn token_server(
-        status: &'static str,
-        body: &'static str,
-    ) -> (String, JoinHandle<(String, String)>) {
+    fn token_server(status: &'static str, body: &'static str) -> (String, JoinHandle<Request>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/token", listener.local_addr().unwrap());
         let server = std::thread::spawn(move || {
@@ -568,7 +627,7 @@ mod tests {
     }
 
     /// Reads one request, answers it with `reply` and closes the connection.
-    fn answer(stream: TcpStream, reply: &Reply) -> (String, String) {
+    fn answer(stream: TcpStream, reply: &Reply) -> Request {
         let mut reader = BufReader::new(stream);
         let request = read_request(&mut reader);
         respond(reader.get_mut(), reply);
@@ -585,13 +644,21 @@ mod tests {
         .unwrap();
     }
 
-    /// Request lines received by a fake server, in order.
-    type Requests = Arc<Mutex<Vec<String>>>;
+    /// Requests received by a fake server, in order.
+    type Requests = Arc<Mutex<Vec<Request>>>;
 
-    /// A client whose tokens come from a fake server which gives `replies` to the
-    /// requests it gets, in order. Returns the client, the URL of an API endpoint
-    /// on that server and the requests it received.
-    fn fake_api(replies: Vec<Reply>) -> (Igdb<'static>, String, Requests) {
+    fn lines(requests: &Requests) -> Vec<String> {
+        let requests = requests.lock().unwrap();
+        requests
+            .iter()
+            .map(|request| request.line.clone())
+            .collect()
+    }
+
+    /// A client for a fake server which gives `replies` to the requests it gets,
+    /// for tokens and from the API, in order. Returns the client and the requests
+    /// the server received.
+    fn fake_api(replies: Vec<Reply>) -> (Igdb<'static>, Requests) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let requests = Requests::default();
@@ -600,35 +667,39 @@ mod tests {
             for reply in replies {
                 let (stream, _) = listener.accept().unwrap();
                 let mut reader = BufReader::new(stream);
-                let (request_line, _) = read_request(&mut reader);
+                let request = read_request(&mut reader);
                 // Recorded before answering, so the client can't finish first.
-                received.lock().unwrap().push(request_line);
+                received.lock().unwrap().push(request);
                 respond(reader.get_mut(), &reply);
             }
         });
 
-        let mut igdb = Igdb::new("id", SECRET).unwrap();
-        igdb.client = client_builder(CONNECT_TIMEOUT, REQUEST_TIMEOUT)
-            .no_proxy()
-            .build()
+        let client = client_builder(CONNECT_TIMEOUT, REQUEST_TIMEOUT).no_proxy();
+        let igdb = Igdb::build("id", SECRET, client)
+            .unwrap()
+            .with_api_url(&format!("http://{address}/v4"))
+            .unwrap()
+            .with_token_url(&format!("http://{address}/token"))
             .unwrap();
-        igdb.token_url = format!("http://{address}/token").into();
-        (igdb, format!("http://{address}/games"), requests)
+        (igdb, requests)
     }
 
     const TOKEN: &str = r#"{"access_token":"abc","expires_in":3600}"#;
-    const API: &str = "POST /games HTTP/1.1";
+    const API: &str = "POST /v4/games HTTP/1.1";
     const AUTH: &str = "POST /token HTTP/1.1";
 
     fn token_reply() -> Reply {
         Reply::new("200 OK", TOKEN)
     }
 
-    async fn ids(igdb: &Igdb<'_>, url: &str) -> Result<Vec<u32>, Error> {
-        let request = igdb.post_json(url, None);
+    async fn finished<T>(request: impl Future<Output = T>) -> T {
         tokio::time::timeout(Duration::from_secs(10), request)
             .await
             .expect("the request should finish")
+    }
+
+    async fn ids(igdb: &Igdb<'_>) -> Result<Vec<u32>, Error> {
+        finished(igdb.post_json("games", None)).await
     }
 
     fn status_of(error: &Error) -> Option<StatusCode> {
@@ -641,12 +712,11 @@ mod tests {
     /// Makes a request that the server answers with `reply`, and checks that it's
     /// only made once.
     async fn failure_of(reply: Reply) -> Error {
-        let (igdb, url, requests) =
-            fake_api(vec![token_reply(), reply, Reply::new("200 OK", "[1]")]);
+        let (igdb, requests) = fake_api(vec![token_reply(), reply, Reply::new("200 OK", "[1]")]);
 
-        let error = ids(&igdb, &url).await.unwrap_err();
+        let error = ids(&igdb).await.unwrap_err();
 
-        assert_eq!(*requests.lock().unwrap(), [AUTH, API]);
+        assert_eq!(lines(&requests), [AUTH, API]);
         error
     }
 
@@ -692,21 +762,27 @@ mod tests {
 
     #[tokio::test]
     async fn rejected_token_is_replaced() {
-        let (igdb, url, requests) = fake_api(vec![
+        let (igdb, requests) = fake_api(vec![
             token_reply(),
             Reply::new("401 Unauthorized", ""),
             token_reply(),
             Reply::new("200 OK", "[1]"),
         ]);
 
-        assert_eq!(ids(&igdb, &url).await.unwrap(), [1]);
-        assert_eq!(*requests.lock().unwrap(), [AUTH, API, AUTH, API]);
+        let body = Some("limit 1;".to_owned());
+        let ids: Vec<u32> = finished(igdb.post_json("games", body)).await.unwrap();
+
+        assert_eq!(ids, [1]);
+        assert_eq!(lines(&requests), [AUTH, API, AUTH, API]);
+        let requests = requests.lock().unwrap();
+        assert_eq!(requests[1].body, "limit 1;");
+        assert_eq!(requests[3].body, "limit 1;");
     }
 
     #[tokio::test]
     async fn token_is_only_replaced_once_per_request() {
         let unauthorized = || Reply::new("401 Unauthorized", "");
-        let (igdb, url, requests) = fake_api(vec![
+        let (igdb, requests) = fake_api(vec![
             token_reply(),
             unauthorized(),
             token_reply(),
@@ -714,11 +790,11 @@ mod tests {
             token_reply(),
         ]);
 
-        let error = ids(&igdb, &url).await.unwrap_err();
+        let error = ids(&igdb).await.unwrap_err();
 
         assert_eq!(status_of(&error), Some(StatusCode::UNAUTHORIZED));
         assert!(!error.is_temporary());
-        assert_eq!(*requests.lock().unwrap(), [AUTH, API, AUTH, API]);
+        assert_eq!(lines(&requests), [AUTH, API, AUTH, API]);
         // The rejected token isn't left for the next request.
         assert!(igdb.access_token.read().await.is_none());
     }
@@ -729,12 +805,12 @@ mod tests {
             ("500 Internal Server Error", true),
             ("403 Forbidden", false),
         ] {
-            let (igdb, url, requests) = fake_api(vec![Reply::new(status, ""), token_reply()]);
+            let (igdb, requests) = fake_api(vec![Reply::new(status, ""), token_reply()]);
 
-            let error = ids(&igdb, &url).await.unwrap_err();
+            let error = ids(&igdb).await.unwrap_err();
 
             assert_eq!(error.is_temporary(), temporary, "{status}");
-            assert_eq!(*requests.lock().unwrap(), [AUTH]);
+            assert_eq!(lines(&requests), [AUTH]);
         }
     }
 
@@ -749,10 +825,155 @@ mod tests {
         assert!(cache.read().await.is_none());
     }
 
-    /// Reads one request and returns its request line and body.
-    fn read_request(reader: &mut impl BufRead) -> (String, String) {
+    #[tokio::test]
+    async fn endpoints_post_their_query_with_the_credentials() {
+        let empty = || Reply::new("200 OK", "[]");
+        let (igdb, requests) = fake_api(vec![
+            token_reply(),
+            empty(),
+            empty(),
+            empty(),
+            empty(),
+            empty(),
+        ]);
+        let limit = |limit| Limit::new(limit).unwrap();
+
+        let games = QueryBuilder::new().limit(limit(1));
+        finished(igdb.games(Some(&games))).await.unwrap();
+        let game_types = QueryBuilder::new().limit(limit(2));
+        finished(igdb.game_types(Some(&game_types))).await.unwrap();
+        let genres = QueryBuilder::new().limit(limit(3));
+        finished(igdb.genres(Some(&genres))).await.unwrap();
+        let popularity = QueryBuilder::new().limit(limit(4));
+        finished(igdb.popularity_primitives(Some(&popularity)))
+            .await
+            .unwrap();
+        finished(igdb.platforms(None)).await.unwrap();
+
+        let requests = requests.lock().unwrap();
+        assert_eq!(requests[0].line, AUTH);
+        let sent: Vec<_> = requests[1..]
+            .iter()
+            .map(|request| (request.line.as_str(), request.body.as_str()))
+            .collect();
+        assert_eq!(
+            sent,
+            [
+                ("POST /v4/games HTTP/1.1", "limit 1;"),
+                ("POST /v4/game_types HTTP/1.1", "limit 2;"),
+                ("POST /v4/genres HTTP/1.1", "limit 3;"),
+                ("POST /v4/popularity_primitives HTTP/1.1", "limit 4;"),
+                ("POST /v4/platforms HTTP/1.1", ""),
+            ]
+        );
+        for request in &requests[1..] {
+            for header in ["client-id: id", "authorization: bearer abc"] {
+                assert!(
+                    request.headers.iter().any(|sent| sent == header),
+                    "{:?}",
+                    request.headers
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn only_clients_given_the_same_governor_share_it() {
+        let governor = Arc::new(RateLimiter::direct(IGDB_RATE_LIMIT));
+        let client = || Igdb::new("id", SECRET).unwrap();
+
+        let first = client().with_governor(Arc::clone(&governor));
+        let second = client().with_governor(Arc::clone(&governor));
+
+        assert!(Arc::ptr_eq(&first.governor, &governor));
+        assert!(Arc::ptr_eq(&second.governor, &governor));
+        assert!(!Arc::ptr_eq(&client().governor, &client().governor));
+    }
+
+    #[test]
+    fn live_addresses_are_the_default() {
+        let igdb = Igdb::new("id", SECRET).unwrap();
+
+        assert_eq!(&*igdb.api_url, "https://api.igdb.com/v4");
+        assert_eq!(&*igdb.token_url, "https://id.twitch.tv/oauth2/token");
+    }
+
+    #[test]
+    fn only_the_api_address_loses_trailing_slashes() {
+        for (url, api_url) in [
+            ("http://localhost/v4", "http://localhost/v4"),
+            ("http://localhost/v4//", "http://localhost/v4"),
+            ("https://localhost:8080/", "https://localhost:8080"),
+        ] {
+            let igdb = Igdb::new("id", SECRET).unwrap();
+
+            let igdb = igdb.with_api_url(url).unwrap();
+
+            assert_eq!(&*igdb.api_url, api_url);
+        }
+        let igdb = Igdb::new("id", SECRET).unwrap();
+
+        let igdb = igdb.with_token_url("http://localhost/token/").unwrap();
+
+        assert_eq!(&*igdb.token_url, "http://localhost/token/");
+    }
+
+    #[test]
+    fn unusable_addresses_are_rejected() {
+        let igdb = Igdb::new("id", SECRET).unwrap();
+        for url in ["", "/v4", "api.igdb.com/v4", "http://"] {
+            for result in [
+                igdb.clone().with_api_url(url),
+                igdb.clone().with_token_url(url),
+            ] {
+                assert!(matches!(result, Err(BuilderError::InvalidUrl(_))), "{url}");
+            }
+        }
+        for url in [
+            "localhost:8080",
+            "ftp://localhost/v4",
+            "http://localhost/v4?key=value",
+            "http://localhost/v4#part",
+        ] {
+            for result in [
+                igdb.clone().with_api_url(url),
+                igdb.clone().with_token_url(url),
+            ] {
+                assert!(matches!(result, Err(BuilderError::UnsupportedUrl)), "{url}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn another_token_address_gets_its_own_token_cache() {
+        let mut igdb = Igdb::new("id", SECRET).unwrap();
+        igdb.access_token = Arc::new(cache_expiring_in(Duration::from_secs(60)));
+
+        let other_api = igdb.clone().with_api_url("http://localhost/v4").unwrap();
+        let other_tokens = igdb
+            .clone()
+            .with_token_url("http://localhost/token")
+            .unwrap();
+
+        assert!(Arc::ptr_eq(&other_api.access_token, &igdb.access_token));
+        assert!(other_tokens.access_token.read().await.is_none());
+        assert!(igdb.access_token.read().await.is_some());
+    }
+
+    /// A request received by a fake server.
+    struct Request {
+        /// Such as `POST /token HTTP/1.1`.
+        line: String,
+        /// In lowercase.
+        headers: Vec<String>,
+        body: String,
+    }
+
+    /// Reads one request.
+    fn read_request(reader: &mut impl BufRead) -> Request {
         let mut request_line = String::new();
         reader.read_line(&mut request_line).unwrap();
+        let mut headers = Vec::new();
         let mut length = 0;
         loop {
             let mut header = String::new();
@@ -760,16 +981,19 @@ mod tests {
             if header == "\r\n" {
                 break;
             }
-            if let Some(value) = header.to_ascii_lowercase().strip_prefix("content-length:") {
+            let header = header.trim_end().to_ascii_lowercase();
+            if let Some(value) = header.strip_prefix("content-length:") {
                 length = value.trim().parse().unwrap();
             }
+            headers.push(header);
         }
         let mut body = vec![0; length];
         reader.read_exact(&mut body).unwrap();
-        (
-            request_line.trim_end().to_owned(),
-            String::from_utf8(body).unwrap(),
-        )
+        Request {
+            line: request_line.trim_end().to_owned(),
+            headers,
+            body: String::from_utf8(body).unwrap(),
+        }
     }
 
     /// Requests a token with a short request timeout, from a client that would
@@ -810,10 +1034,10 @@ mod tests {
 
         assert_eq!(&*token.access_token, "abc");
         assert_eq!(token.expires_in, 60);
-        let (request_line, body) = server.join().unwrap();
-        assert_eq!(request_line, "POST /token HTTP/1.1");
+        let request = server.join().unwrap();
+        assert_eq!(request.line, AUTH);
         assert_eq!(
-            body,
+            request.body,
             "client_id=id&client_secret=secret%26with%3Dreserved%2Bcharacters\
              &grant_type=client_credentials"
         );
