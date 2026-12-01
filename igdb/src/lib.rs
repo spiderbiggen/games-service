@@ -340,7 +340,8 @@ impl Limit {
 
 #[derive(Debug)]
 pub struct QueryBuilder<Q> {
-    fields: FxHashSet<Cow<'static, str>>,
+    /// The fields to request, or `None` for the core fields of `Q`.
+    fields: Option<FxHashSet<Cow<'static, str>>>,
     exclude: FxHashSet<Cow<'static, str>>,
     filter: Option<Cow<'static, str>>,
     limit: Option<Limit>,
@@ -353,7 +354,7 @@ pub struct QueryBuilder<Q> {
 impl<Q> Default for QueryBuilder<Q> {
     fn default() -> Self {
         Self {
-            fields: FxHashSet::default(),
+            fields: None,
             exclude: FxHashSet::default(),
             filter: None,
             limit: None,
@@ -381,21 +382,26 @@ impl<Q> Clone for QueryBuilder<Q> {
 }
 
 impl<Q: QueryFields> QueryBuilder<Q> {
+    /// A query for the core fields of `Q` ([`QueryFields::core_fields`]). The first
+    /// call to [`fields`](Self::fields), [`field_path`](Self::field_path) or
+    /// [`all_fields`](Self::all_fields) replaces them.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Requests every field, replacing any chosen so far.
     #[must_use]
     pub fn all_fields(mut self) -> Self {
-        self.fields.clear();
-        self.fields.insert(Cow::Borrowed("*"));
+        self.fields = Some(FxHashSet::from_iter([Cow::Borrowed("*")]));
         self
     }
 
+    /// Adds `fields` to the requested ones. The first call replaces the core fields.
     #[must_use]
     pub fn fields(mut self, fields: &[Q::Field]) -> Self {
         self.fields
+            .get_or_insert_with(FxHashSet::default)
             .extend(fields.iter().map(|f| Cow::Borrowed(f.as_str())));
         self
     }
@@ -409,7 +415,9 @@ impl<Q: QueryFields> QueryBuilder<Q> {
 
     #[must_use]
     pub fn field_path(mut self, path: FieldPath) -> Self {
-        self.fields.insert(path.into_cow());
+        self.fields
+            .get_or_insert_with(FxHashSet::default)
+            .insert(path.into_cow());
         self
     }
 
@@ -492,14 +500,13 @@ impl<Q: QueryFields> QueryBuilder<Q> {
     #[must_use]
     pub fn build(&self) -> String {
         let mut query = String::new();
-        if !self.fields.is_empty() {
+        let names: Vec<&str> = match &self.fields {
+            Some(fields) => fields.iter().map(AsRef::as_ref).collect(),
+            None => Q::core_fields().iter().map(AsStr::as_str).collect(),
+        };
+        if !names.is_empty() {
             query.push_str("fields ");
-            for (index, field) in self.fields.iter().enumerate() {
-                if index != 0 {
-                    query.push(',');
-                }
-                query.push_str(field);
-            }
+            query.push_str(&names.join(","));
             query.push(';');
         }
         if !self.exclude.is_empty() {
@@ -834,11 +841,20 @@ mod tests {
         assert_eq!(
             sent,
             [
-                ("POST /v4/games HTTP/1.1", "limit 1;"),
-                ("POST /v4/game_types HTTP/1.1", "limit 2;"),
-                ("POST /v4/genres HTTP/1.1", "limit 3;"),
-                ("POST /v4/popularity_primitives HTTP/1.1", "limit 4;"),
-                ("POST /v4/platforms HTTP/1.1", ""),
+                (
+                    "POST /v4/games HTTP/1.1",
+                    "fields name,slug,url,created_at,updated_at,checksum;limit 1;"
+                ),
+                (
+                    "POST /v4/game_types HTTP/1.1",
+                    "fields type,created_at,updated_at,checksum;limit 2;"
+                ),
+                ("POST /v4/genres HTTP/1.1", "fields name,checksum;limit 3;"),
+                (
+                    "POST /v4/popularity_primitives HTTP/1.1",
+                    "fields game_id,popularity_type,value,calculated_at;limit 4;"
+                ),
+                ("POST /v4/platforms HTTP/1.1", "fields name,checksum;"),
             ]
         );
         for request in &requests[1..] {
@@ -1178,10 +1194,58 @@ mod tests {
         assert_eq!(requests.load(Ordering::Relaxed), 1);
     }
 
+    /// The core fields of `Game`, which a query without chosen fields requests.
+    const GAME_CORE_FIELDS: &str = "fields name,slug,url,created_at,updated_at,checksum;";
+
+    /// The query for `builder` without its leading core fields, which tests of other
+    /// clauses don't care about.
+    fn after_core_fields(builder: &QueryBuilder<Game>) -> String {
+        let query = builder.build();
+        query
+            .strip_prefix(GAME_CORE_FIELDS)
+            .unwrap_or_else(|| panic!("{query:?} doesn't start with the core fields"))
+            .to_owned()
+    }
+
     #[test]
-    fn query_builder_new_is_empty() {
+    fn query_builder_new_requests_the_core_fields() {
         let builder = QueryBuilder::<Game>::new();
-        assert_eq!(builder.build(), "");
+        assert_eq!(builder.build(), GAME_CORE_FIELDS);
+        assert_eq!(QueryBuilder::<Game>::default().build(), GAME_CORE_FIELDS);
+    }
+
+    #[test]
+    fn query_builder_chosen_fields_replace_the_core_fields() {
+        let name = QueryBuilder::<Game>::new().fields(&[GameFields::Name]);
+        assert_eq!(name.build(), "fields name;");
+
+        let more = name
+            .clone()
+            .fields(&[GameFields::Name])
+            .field_path(FieldPath::nested(&GameFields::Cover, "url"));
+        let query = more.build();
+        assert!(query.starts_with("fields "), "{query}");
+        assert!(
+            query.contains("name") && query.contains("cover.url"),
+            "{query}"
+        );
+        assert!(!query.contains("slug"), "{query}");
+
+        let path =
+            QueryBuilder::<Game>::new().field_path(FieldPath::nested(&GameFields::Cover, "url"));
+        assert_eq!(path.build(), "fields cover.url;");
+        assert_eq!(
+            QueryBuilder::<Game>::new().all_fields().build(),
+            "fields *;"
+        );
+    }
+
+    #[test]
+    fn query_builder_clone_keeps_the_core_fields() {
+        assert_eq!(
+            QueryBuilder::<Game>::new().clone().build(),
+            GAME_CORE_FIELDS
+        );
     }
 
     #[test]
@@ -1209,7 +1273,7 @@ mod tests {
     fn query_builder_exclude_fields() {
         let builder =
             QueryBuilder::<Game>::new().exclude(&[GameFields::Screenshots, GameFields::Videos]);
-        let query = builder.build();
+        let query = after_core_fields(&builder);
         assert!(query.starts_with("exclude "));
         assert!(query.contains("screenshots"));
         assert!(query.contains("videos"));
@@ -1219,13 +1283,13 @@ mod tests {
     #[test]
     fn query_builder_filter_with_where_prefix() {
         let builder = QueryBuilder::<Game>::new().filter_raw("where id = 55");
-        assert_eq!(builder.build(), "where id = 55;");
+        assert_eq!(after_core_fields(&builder), "where id = 55;");
     }
 
     #[test]
     fn query_builder_filter_without_where_prefix() {
         let builder = QueryBuilder::<Game>::new().filter_raw("id = 55");
-        assert_eq!(builder.build(), "where id = 55;");
+        assert_eq!(after_core_fields(&builder), "where id = 55;");
     }
 
     #[test]
@@ -1233,7 +1297,7 @@ mod tests {
         let builder = QueryBuilder::<Game>::new()
             .filter_raw("first_release_date < 1234567890 & game_type = (0,4,8,9)");
         assert_eq!(
-            builder.build(),
+            after_core_fields(&builder),
             "where first_release_date < 1234567890 & game_type = (0,4,8,9);"
         );
     }
@@ -1243,7 +1307,7 @@ mod tests {
         use crate::filter::Condition;
         let f = Condition::<Game>::eq(GameFields::id, 55u32);
         let builder = QueryBuilder::<Game>::new().filter(&f);
-        assert_eq!(builder.build(), "where id = 55;");
+        assert_eq!(after_core_fields(&builder), "where id = 55;");
     }
 
     #[test]
@@ -1258,37 +1322,37 @@ mod tests {
     #[test]
     fn query_builder_limit() {
         let builder = QueryBuilder::<Game>::new().limit(Limit::new(100).unwrap());
-        assert_eq!(builder.build(), "limit 100;");
+        assert_eq!(after_core_fields(&builder), "limit 100;");
     }
 
     #[test]
     fn query_builder_offset() {
         let builder = QueryBuilder::<Game>::new().offset(50);
-        assert_eq!(builder.build(), "offset 50;");
+        assert_eq!(after_core_fields(&builder), "offset 50;");
     }
 
     #[test]
     fn query_builder_sort_asc() {
         let builder = QueryBuilder::<Game>::new().sort_asc(&GameFields::Id);
-        assert_eq!(builder.build(), "sort id asc;");
+        assert_eq!(after_core_fields(&builder), "sort id asc;");
     }
 
     #[test]
     fn query_builder_sort_desc() {
         let builder = QueryBuilder::<Game>::new().sort_desc(&GameFields::Rating);
-        assert_eq!(builder.build(), "sort rating desc;");
+        assert_eq!(after_core_fields(&builder), "sort rating desc;");
     }
 
     #[test]
     fn query_builder_search_without_column() {
         let builder = QueryBuilder::<Game>::new().search("Zelda");
-        assert_eq!(builder.build(), "search \"Zelda\";");
+        assert_eq!(after_core_fields(&builder), "search \"Zelda\";");
     }
 
     #[test]
     fn query_builder_search_with_column() {
         let builder = QueryBuilder::<Game>::new().search_column(&GameFields::Name, "Zelda");
-        assert_eq!(builder.build(), "search name \"Zelda\";");
+        assert_eq!(after_core_fields(&builder), "search name \"Zelda\";");
     }
 
     #[test]
@@ -1306,7 +1370,7 @@ mod tests {
         ] {
             let builder = QueryBuilder::<Game>::new().search(text);
 
-            assert_eq!(builder.build(), rendered, "{text}");
+            assert_eq!(after_core_fields(&builder), rendered, "{text}");
         }
     }
 
@@ -1316,14 +1380,14 @@ mod tests {
 
         let builder = QueryBuilder::<Game>::new().search(text);
 
-        assert_eq!(builder.build(), format!("search \"{text}\";"));
+        assert_eq!(after_core_fields(&builder), format!("search \"{text}\";"));
     }
 
     #[test]
     fn query_builder_search_column_escapes_text() {
         let builder = QueryBuilder::<Game>::new().search_column(&GameFields::Name, r#"a"\b"#);
 
-        assert_eq!(builder.build(), r#"search name "a\"\\b";"#);
+        assert_eq!(after_core_fields(&builder), r#"search name "a\"\\b";"#);
     }
 
     #[test]

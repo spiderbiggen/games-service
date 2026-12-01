@@ -9,7 +9,7 @@ pub trait AsStr {
 }
 
 pub trait QueryFields {
-    type Field: AsStr;
+    type Field: AsStr + 'static;
 
     #[must_use]
     fn core_fields() -> &'static [Self::Field];
