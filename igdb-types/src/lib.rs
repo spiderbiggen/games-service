@@ -72,6 +72,20 @@ ids!(u32:
     WebsiteId = "a website",
 );
 
+impl GameTypeId {
+    /// A game that is not an add-on to another.
+    pub const MAIN_GAME: Self = Self(0);
+    /// An expansion that can be played without the game it expands.
+    pub const STANDALONE_EXPANSION: Self = Self(4);
+    pub const REMAKE: Self = Self(8);
+    pub const REMASTER: Self = Self(9);
+}
+
+impl PopularityTypeId {
+    /// "Playing": additions to users' "Playing" lists.
+    pub const PLAYING: Self = Self(3);
+}
+
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(untagged)]
 pub enum CoverRef {

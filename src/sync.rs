@@ -22,10 +22,12 @@ const CONCURRENCY: u32 = 4;
 /// How many id ranges the games after the first page are split into. There are
 /// more than workers, so that a dense range doesn't leave the others idle.
 const GAME_ID_RANGES: NonZeroU32 = NonZeroU32::new(16).unwrap();
-/// Main Game (0), Standalone Expansion (4), Remake (8), Remaster (9)
-const SYNCED_GAME_TYPES: [u32; 4] = [0, 4, 8, 9];
-/// IGDB's "Playing" popularity type: additions to users' "Playing" lists.
-const PLAYING_POPULARITY_TYPE: u32 = 3;
+const SYNCED_GAME_TYPES: [IgdbGameTypeId; 4] = [
+    IgdbGameTypeId::MAIN_GAME,
+    IgdbGameTypeId::STANDALONE_EXPANSION,
+    IgdbGameTypeId::REMAKE,
+    IgdbGameTypeId::REMASTER,
+];
 /// Game fields requested on top of the core fields.
 const GAME_FIELDS: &[GameFields] = &[
     GameFields::Summary,
@@ -100,7 +102,7 @@ async fn sync_popularity(igdb: &Igdb, pool: &PgPool) -> anyhow::Result<()> {
 fn popularity_query(last_id: u32, limit: Limit) -> QueryBuilder<PopularityPrimitive> {
     let filter = Condition::eq(
         PopularityPrimitiveFields::popularity_type,
-        PopularityTypeId(PLAYING_POPULARITY_TYPE),
+        PopularityTypeId::PLAYING,
     )
     .and(Condition::gt(
         PopularityPrimitiveFields::id,
@@ -500,10 +502,7 @@ fn games_filter(since: Option<DateTime<Utc>>, now: DateTime<Utc>) -> Filter<Igdb
 /// and not a version of another game.
 fn eligible_games_filter(now: DateTime<Utc>) -> Filter<IgdbGame> {
     Condition::lt(GameFields::first_release_date, now)
-        .and(Condition::any_of(
-            GameFields::game_type,
-            SYNCED_GAME_TYPES.map(IgdbGameTypeId),
-        ))
+        .and(Condition::any_of(GameFields::game_type, SYNCED_GAME_TYPES))
         .and(Condition::is_null(GameFields::version_parent))
 }
 
@@ -793,7 +792,7 @@ mod tests {
         PopularityPrimitive {
             id: PopularityPrimitiveId(id),
             game_id: game_id.map(|id| igdb::models::GameId(NonZeroU32::new(id).unwrap())),
-            popularity_type: Some(PopularityTypeId(PLAYING_POPULARITY_TYPE)),
+            popularity_type: Some(PopularityTypeId::PLAYING),
             value,
             calculated_at: None,
         }

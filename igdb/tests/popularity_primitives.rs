@@ -8,7 +8,7 @@ mod common;
 #[ignore = "requires api key"]
 #[tokio::test]
 async fn playing_primitives_page_by_id() {
-    const PLAYING: PopularityTypeId = PopularityTypeId(3);
+    const PLAYING: PopularityTypeId = PopularityTypeId::PLAYING;
     let igdb = common::setup();
     let page_after = |last_id: PopularityPrimitiveId| {
         let filter = Condition::eq(PopularityPrimitiveFields::popularity_type, PLAYING)
