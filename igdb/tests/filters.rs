@@ -141,19 +141,19 @@ async fn list_filters() {
             .all(|game| ids(game).contains(&12) || ids(game).contains(&31))
     );
 
-    let all = games(Condition::all_of(GameFields::genres, [12, 31])).await;
+    let all = games(Condition::all_of(GameFields::genres, [12, 31].map(GenreId))).await;
     assert!(!all.is_empty());
     assert!(
         all.iter()
             .all(|game| ids(game).contains(&12) && ids(game).contains(&31))
     );
 
-    let exactly = games(Condition::exclusive(GameFields::genres, [12])).await;
+    let exactly = games(Condition::exclusive(GameFields::genres, [GenreId(12)])).await;
     assert!(!exactly.is_empty());
     assert!(exactly.iter().all(|game| ids(game) == [12]));
 
     let none = games(
-        Condition::none_of(GameFields::genres, [12])
+        Condition::none_of(GameFields::genres, [GenreId(12)])
             .and(Condition::is_not_null(GameFields::genres)),
     )
     .await;

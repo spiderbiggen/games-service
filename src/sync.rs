@@ -5,9 +5,10 @@ use data::PgPool;
 use domain::{GameId, GamePopularity, Genre, GenreId, Platform, PlatformId};
 use igdb::filter::Condition;
 use igdb::models::{
-    Game as IgdbGame, GameFields, GameType as IgdbGameType, GameTypeFields, Genre as IgdbGenre,
-    GenreFields, Platform as IgdbPlatform, PlatformFields, PopularityPrimitive,
-    PopularityPrimitiveFields,
+    Game as IgdbGame, GameFields, GameId as IgdbGameId, GameType as IgdbGameType, GameTypeFields,
+    GameTypeId as IgdbGameTypeId, Genre as IgdbGenre, GenreFields, Platform as IgdbPlatform,
+    PlatformFields, PopularityPrimitive, PopularityPrimitiveFields, PopularityPrimitiveId,
+    PopularityTypeId,
 };
 use igdb::{Filter, Igdb, Limit, QueryBuilder, QueryFields};
 use std::collections::{BTreeMap, VecDeque};
@@ -99,9 +100,12 @@ async fn sync_popularity(igdb: &Igdb, pool: &PgPool) -> anyhow::Result<()> {
 fn popularity_query(last_id: u32, limit: Limit) -> QueryBuilder<PopularityPrimitive> {
     let filter = Condition::eq(
         PopularityPrimitiveFields::popularity_type,
-        PLAYING_POPULARITY_TYPE,
+        PopularityTypeId(PLAYING_POPULARITY_TYPE),
     )
-    .and(Condition::gt(PopularityPrimitiveFields::id, last_id));
+    .and(Condition::gt(
+        PopularityPrimitiveFields::id,
+        PopularityPrimitiveId(last_id),
+    ));
     QueryBuilder::new()
         .fields(PopularityPrimitive::core_fields())
         .filter(&filter)
@@ -129,7 +133,7 @@ where
         let is_full = page.len() >= usize::from(limit.get());
         all.extend(page);
         match all.last() {
-            Some(primitive) if is_full => last_id = primitive.id,
+            Some(primitive) if is_full => last_id = primitive.id.0,
             _ => return Ok(all),
         }
     }
@@ -445,9 +449,14 @@ fn games_page_query(
     range: IdRange,
     limit: Limit,
 ) -> QueryBuilder<IgdbGame> {
-    let mut filter = games_filter(since, now).and(Condition::gt(GameFields::id, range.after));
-    if let Some(up_to) = range.up_to {
-        filter = filter.and(Condition::lte(GameFields::id, up_to));
+    let mut filter = games_filter(since, now);
+    // IGDB ids start at 1, so no bound is needed to start from the beginning, and
+    // an upper bound is never 0.
+    if let Some(after) = NonZeroU32::new(range.after) {
+        filter = filter.and(Condition::gt(GameFields::id, IgdbGameId(after)));
+    }
+    if let Some(up_to) = range.up_to.and_then(NonZeroU32::new) {
+        filter = filter.and(Condition::lte(GameFields::id, IgdbGameId(up_to)));
     }
     game_query()
         .filter(&filter)
@@ -493,14 +502,14 @@ fn eligible_games_filter(now: DateTime<Utc>) -> Filter<IgdbGame> {
     Condition::lt(GameFields::first_release_date, now)
         .and(Condition::any_of(
             GameFields::game_type,
-            SYNCED_GAME_TYPES.iter().copied(),
+            SYNCED_GAME_TYPES.map(IgdbGameTypeId),
         ))
         .and(Condition::is_null(GameFields::version_parent))
 }
 
 /// Matches the game with `id`, only if it is eligible to be synced.
 fn single_game_filter(id: NonZeroU32, now: DateTime<Utc>) -> Filter<IgdbGame> {
-    Condition::eq(GameFields::id, id.get()).and(eligible_games_filter(now))
+    Condition::eq(GameFields::id, IgdbGameId(id)).and(eligible_games_filter(now))
 }
 
 /// Waits for all workers and returns how many returned an error or panicked.
@@ -553,14 +562,14 @@ pub async fn sync_single_game(igdb: &Igdb, pool: &PgPool, id: NonZeroU32) -> any
 
 fn genre_from_igdb(src: IgdbGenre) -> Option<Genre> {
     Some(Genre {
-        id: GenreId(src.id),
+        id: GenreId(src.id.0),
         name: src.name?.into(),
     })
 }
 
 fn platform_from_igdb(src: IgdbPlatform) -> Option<Platform> {
     Some(Platform {
-        id: PlatformId(src.id),
+        id: PlatformId(src.id.0),
         name: src.name?.into(),
     })
 }
@@ -782,9 +791,9 @@ mod tests {
 
     fn primitive(id: u32, game_id: Option<u32>, value: Option<f64>) -> PopularityPrimitive {
         PopularityPrimitive {
-            id,
+            id: PopularityPrimitiveId(id),
             game_id: game_id.map(|id| igdb::models::GameId(NonZeroU32::new(id).unwrap())),
-            popularity_type: Some(PLAYING_POPULARITY_TYPE),
+            popularity_type: Some(PopularityTypeId(PLAYING_POPULARITY_TYPE)),
             value,
             calculated_at: None,
         }
@@ -807,7 +816,7 @@ mod tests {
             std::future::ready(pages.next().unwrap())
         })
         .await
-        .map(|all| all.iter().map(|p| p.id).collect());
+        .map(|all| all.iter().map(|p| p.id.0).collect());
         (result, requested)
     }
 

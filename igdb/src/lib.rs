@@ -1322,7 +1322,8 @@ mod tests {
     #[test]
     fn query_builder_filter_typed() {
         use crate::filter::Condition;
-        let f = Condition::<Game>::eq(GameFields::id, 55u32);
+        let id = igdb_types::GameId(std::num::NonZeroU32::new(55).unwrap());
+        let f = Condition::<Game>::eq(GameFields::id, id);
         let builder = QueryBuilder::<Game>::new().filter(&f);
         assert_eq!(after_core_fields(&builder), "where id = 55;");
     }
