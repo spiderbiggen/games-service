@@ -373,10 +373,10 @@ pub async fn search(pool: &PgPool, name: &str, limit: u32) -> Result<Vec<SearchR
     let hits = sqlx::query_file_as!(
         Hit,
         "src/search.sql",
-        format!("%{}%", escape_like(name)), // $1: pattern
+        format!("%{}%", escape_like(name)), // $1: LIKE pattern
         name,                               // $2: name as typed
-        EROTIC_THEME_ID,                    // $3: erotic_theme
-        i64::from(limit)                    // $4: max_results
+        EROTIC_THEME_ID,                    // $3: theme of games that are never listed
+        i64::from(limit)                    // $4: most results to return
     )
     .fetch_all(pool)
     .await?;
