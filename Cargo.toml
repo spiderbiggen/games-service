@@ -5,7 +5,7 @@ authors = ["Stefan Breetveld <spiderbiggen@gmail.com>"]
 edition = "2024"
 
 [workspace]
-members = ["data", "domain", "igdb-field-derive", "igdb", "igdb-core", "igdb-types"]
+members = ["data", "domain", "igdb-derive", "igdb", "igdb-core", "igdb-types"]
 
 [dependencies]
 # Workspace crates

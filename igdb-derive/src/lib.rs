@@ -1,8 +1,9 @@
-//! # `FieldNames` Derive Macro
+//! # Derive macros for the IGDB models
 //!
-//! A procedural macro that generates a field names enum for Rust structs.
+//! - [`SparseDebug`] implements `Debug` without the fields that have no value.
+//! - [`FieldNames`] generates a field names enum for Rust structs, described below.
 //!
-//! ## Features
+//! ## `FieldNames` features
 //!
 //! - Generates a companion enum with variants for each struct field
 //! - Each field also has a constant, an `igdb_core::Field` typed by the struct
@@ -15,7 +16,7 @@
 //! ## Usage
 //!
 //! ```rust
-//! use igdb_field_derive::FieldNames;
+//! use igdb_derive::FieldNames;
 //!
 //! #[derive(FieldNames)]
 //! struct User {
@@ -43,7 +44,7 @@
 //! The macro properly handles Rust raw identifiers:
 //!
 //! ```rust
-//! use igdb_field_derive::FieldNames;
+//! use igdb_derive::FieldNames;
 //!
 //! #[derive(FieldNames)]
 //! struct Example {
@@ -92,7 +93,7 @@ use syn::{Data, DeriveInput, Field, Fields, Type, parse_macro_input};
 /// # Example
 ///
 /// ```rust
-/// # use igdb_field_derive::FieldNames;
+/// # use igdb_derive::FieldNames;
 /// #[derive(FieldNames)]
 /// struct Point {
 ///     x: f64,
@@ -184,7 +185,7 @@ pub fn derive_field_names(input: TokenStream) -> TokenStream {
             /// # Examples
             ///
             /// ```
-            /// # use igdb_field_derive::FieldNames;
+            /// # use igdb_derive::FieldNames;
             /// #[derive(FieldNames)]
             /// struct Example { field1: i32, field2: i32 }
             ///
@@ -205,7 +206,7 @@ pub fn derive_field_names(input: TokenStream) -> TokenStream {
             /// # Examples
             ///
             /// ```
-            /// # use igdb_field_derive::FieldNames;
+            /// # use igdb_derive::FieldNames;
             /// #[derive(FieldNames)]
             /// struct Example { name: String }
             ///
@@ -253,7 +254,7 @@ pub fn derive_field_names(input: TokenStream) -> TokenStream {
 /// # Example
 ///
 /// ```rust
-/// # use igdb_field_derive::SparseDebug;
+/// # use igdb_derive::SparseDebug;
 /// #[derive(SparseDebug)]
 /// struct Game {
 ///     id: u32,
@@ -278,7 +279,7 @@ pub fn derive_field_names(input: TokenStream) -> TokenStream {
 /// It only works for structs with named fields, and the only attribute is `as_str`:
 ///
 /// ```compile_fail
-/// # use igdb_field_derive::SparseDebug;
+/// # use igdb_derive::SparseDebug;
 /// #[derive(SparseDebug)]
 /// enum Kind {
 ///     A,
@@ -286,13 +287,13 @@ pub fn derive_field_names(input: TokenStream) -> TokenStream {
 /// ```
 ///
 /// ```compile_fail
-/// # use igdb_field_derive::SparseDebug;
+/// # use igdb_derive::SparseDebug;
 /// #[derive(SparseDebug)]
 /// struct Pair(u8, u8);
 /// ```
 ///
 /// ```compile_fail
-/// # use igdb_field_derive::SparseDebug;
+/// # use igdb_derive::SparseDebug;
 /// #[derive(SparseDebug)]
 /// struct Named {
 ///     #[sparse_debug(hidden)]

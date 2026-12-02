@@ -1163,7 +1163,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "igdb-field-derive"
+name = "igdb-derive"
 version = "0.1.0"
 dependencies = [
  "igdb-core",
@@ -1178,7 +1178,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "igdb-core",
- "igdb-field-derive",
+ "igdb-derive",
  "serde",
  "serde_json",
  "url",

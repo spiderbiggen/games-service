@@ -1,7 +1,7 @@
 use chrono::serde::ts_seconds_option::deserialize as ts_seconds_option;
 use chrono::{DateTime, Utc};
 use igdb_core::{Endpoint, FieldType, Operand, QueryFields, kind};
-use igdb_field_derive::{FieldNames, SparseDebug};
+use igdb_derive::{FieldNames, SparseDebug};
 use serde::{Deserialize, Serialize};
 use std::fmt::Debug;
 use std::num::NonZeroU32;

@@ -1,4 +1,4 @@
-use igdb_field_derive::SparseDebug;
+use igdb_derive::SparseDebug;
 
 /// Stands in for `url::Url`, whose `Debug` output is long.
 struct Address(&'static str);
