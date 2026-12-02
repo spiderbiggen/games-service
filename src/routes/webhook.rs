@@ -48,7 +48,7 @@ async fn handle_webhook(
     Json(payload): Json<WebhookPayload>,
 ) -> impl IntoResponse {
     let provided = headers.get(SECRET_HEADER).and_then(|v| v.to_str().ok());
-    if !is_authorized(state.webhook_secret, provided) {
+    if !is_authorized(state.webhook_secret.as_deref(), provided) {
         return StatusCode::UNAUTHORIZED;
     }
 

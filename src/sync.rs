@@ -55,7 +55,7 @@ const GAME_FIELDS: &[GameFields] = &[
 /// Deletions cannot be detected via polling; they are handled by IGDB webhooks.
 ///
 /// Game types, genres, and platforms are always fully synced (they are small and change rarely).
-pub async fn run_sync(igdb: &Igdb<'static>, pool: &PgPool) -> anyhow::Result<()> {
+pub async fn run_sync(igdb: &Igdb, pool: &PgPool) -> anyhow::Result<()> {
     if let Err(e) = sync_popularity(igdb, pool).await {
         error!("popularity sync failed, keeping the previous values: {e}");
     }
@@ -78,7 +78,7 @@ pub async fn run_sync(igdb: &Igdb<'static>, pool: &PgPool) -> anyhow::Result<()>
     Ok(())
 }
 
-async fn sync_popularity(igdb: &Igdb<'static>, pool: &PgPool) -> anyhow::Result<()> {
+async fn sync_popularity(igdb: &Igdb, pool: &PgPool) -> anyhow::Result<()> {
     let limit = Limit::MAX;
     let primitives = fetch_all_popularity(limit, |last_id| async move {
         let builder = popularity_query(last_id, limit);
@@ -170,7 +170,7 @@ fn check_popularity_replacement(fetched: usize, stored: u64) -> anyhow::Result<(
     Ok(())
 }
 
-async fn sync_genres(igdb: &Igdb<'static>, pool: &PgPool) -> anyhow::Result<()> {
+async fn sync_genres(igdb: &Igdb, pool: &PgPool) -> anyhow::Result<()> {
     let limit = Limit::MAX;
     let limit_usize = limit.get() as usize;
     let mut offset: u32 = 0;
@@ -207,7 +207,7 @@ async fn sync_genres(igdb: &Igdb<'static>, pool: &PgPool) -> anyhow::Result<()> 
     Ok(())
 }
 
-async fn sync_platforms(igdb: &Igdb<'static>, pool: &PgPool) -> anyhow::Result<()> {
+async fn sync_platforms(igdb: &Igdb, pool: &PgPool) -> anyhow::Result<()> {
     let limit = Limit::MAX;
     let limit_usize = limit.get() as usize;
     let mut offset: u32 = 0;
@@ -244,7 +244,7 @@ async fn sync_platforms(igdb: &Igdb<'static>, pool: &PgPool) -> anyhow::Result<(
     Ok(())
 }
 
-async fn sync_game_types(igdb: &Igdb<'static>, pool: &PgPool) -> anyhow::Result<()> {
+async fn sync_game_types(igdb: &Igdb, pool: &PgPool) -> anyhow::Result<()> {
     let limit = Limit::MAX;
     let limit_usize = limit.get() as usize;
     let mut offset: u32 = 0;
@@ -282,7 +282,7 @@ async fn sync_game_types(igdb: &Igdb<'static>, pool: &PgPool) -> anyhow::Result<
 }
 
 async fn sync_games(
-    igdb: &Igdb<'static>,
+    igdb: &Igdb,
     pool: &PgPool,
     since: Option<DateTime<Utc>>,
 ) -> anyhow::Result<()> {
@@ -533,11 +533,7 @@ fn check_games_sync(failed_workers: usize, failed_upserts: usize) -> anyhow::Res
 ///
 /// A game that is not eligible to be synced is not added. If it is already stored,
 /// it is left unchanged.
-pub async fn sync_single_game(
-    igdb: &Igdb<'static>,
-    pool: &PgPool,
-    id: NonZeroU32,
-) -> anyhow::Result<()> {
+pub async fn sync_single_game(igdb: &Igdb, pool: &PgPool, id: NonZeroU32) -> anyhow::Result<()> {
     let filter = single_game_filter(id, Utc::now());
     let builder = game_query().filter(&filter);
 

@@ -4,7 +4,7 @@ mod retry;
 mod routes;
 mod sync;
 
-use crate::config::{Config, IgdbConfig};
+use crate::config::Config;
 use axum::Router;
 use axum::http::{HeaderName, header};
 use data::{PgPool, PgPoolOptions};
@@ -30,8 +30,8 @@ static SOCKET: &SocketAddr = &SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED),
 
 pub struct AppState {
     pool: PgPool,
-    igdb: Igdb<'static>,
-    webhook_secret: Option<&'static str>,
+    igdb: Igdb,
+    webhook_secret: Option<Box<str>>,
 }
 
 #[tokio::main]
@@ -43,7 +43,7 @@ async fn main() -> anyhow::Result<()> {
     let sync_interval = Duration::from_secs(config.sync_interval_hours * 3600);
 
     let state = get_app_state(config)?;
-    if !routes::webhook::is_configured(state.webhook_secret) {
+    if !routes::webhook::is_configured(state.webhook_secret.as_deref()) {
         tracing::warn!("IGDB_WEBHOOK_SECRET is not set or blank; the webhook is disabled");
     }
     data::run_migrations(&state.pool).await?;
@@ -70,7 +70,7 @@ fn setup() {
         .expect("Failed to install rustls crypto provider");
 }
 
-fn start_sync(igdb: Igdb<'static>, pool: PgPool, sync_interval: Duration) {
+fn start_sync(igdb: Igdb, pool: PgPool, sync_interval: Duration) {
     tracing::info!("starting initial sync");
     tokio::spawn(async move {
         loop {
@@ -87,13 +87,12 @@ fn get_app_state(config: Config) -> anyhow::Result<AppState> {
     // Connect to PostgreSQL and run pending migrations.
     let pool = PgPoolOptions::new().connect_lazy(&config.database_url)?;
 
-    let igdb_config: IgdbConfig = config.into();
-    let igdb = Igdb::new(igdb_config.client_id, igdb_config.client_secret)?;
+    let igdb = Igdb::new(config.igdb_client_id, config.igdb_client_secret)?;
 
     Ok(AppState {
         pool,
         igdb,
-        webhook_secret: igdb_config.webhook_secret,
+        webhook_secret: config.igdb_webhook_secret.map(String::into_boxed_str),
     })
 }
 
