@@ -149,7 +149,7 @@ cargo test -p igdb -- --ignored
 
 | Key                 | Required | Default | Description                                    |
 |---------------------|----------|---------|------------------------------------------------|
-| DATABASE_URL        | Yes      |         | PostgreSQL connection string                   |
+| DATABASE_URL        | No       |         | PostgreSQL connection string; if unset, `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` and `PGDATABASE` are used |
 | IGDB_CLIENT_ID      | Yes      |         | Twitch / IGDB OAuth client ID                  |
 | IGDB_CLIENT_SECRET  | Yes      |         | Twitch / IGDB OAuth client secret              |
 | SYNC_INTERVAL_HOURS | No       | 24      | Hours to wait between syncs                    |

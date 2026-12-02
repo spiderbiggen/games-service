@@ -21,7 +21,7 @@ cargo run --example get_all_games_core           # live API dump to a gitignored
 
 CI (`.github/workflows/ci.yml`) runs fmt check, clippy and tests (on x86_64 and arm64) using the Rust toolchain pinned in `rust-toolchain.toml` (rustup installs it automatically). Builds rely on the committed sqlx cache. The `test` jobs run a PostgreSQL service, which is only used by the database tests. Run all of these checks before finishing a code change, and focused tests while iterating. The job names `fmt`, `clippy`, `ubuntu-latest / test` and `ubuntu-24.04-arm / test` are required status checks on `master`, so renaming a job also means updating the branch protection rules.
 
-Configuration comes from environment variables or `.env` (see `src/config.rs`): `DATABASE_URL`, `IGDB_CLIENT_ID` and `IGDB_CLIENT_SECRET` are required; `SYNC_INTERVAL_HOURS` (default 24) and `IGDB_WEBHOOK_SECRET` are optional. Set `RUST_LOG` to see log output.
+Configuration comes from environment variables or `.env` (see `src/config.rs`): `IGDB_CLIENT_ID` and `IGDB_CLIENT_SECRET` are required; the database comes from `DATABASE_URL` or, when that is unset or blank, the `PG*` variables sqlx reads itself (`PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`); `SYNC_INTERVAL_HOURS` (default 24) and `IGDB_WEBHOOK_SECRET` are optional. Set `RUST_LOG` to see log output.
 
 ## Layout
 
