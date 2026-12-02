@@ -346,6 +346,51 @@ impl Endpoint for Genre {
     const PATH: &'static str = "genres";
 }
 
+/// A series of games, such as the main Pokémon games. A franchise is a broader
+/// grouping.
+#[derive(Serialize, Deserialize, FieldNames, SparseDebug)]
+pub struct Collection {
+    pub id: CollectionId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<Box<str>>,
+    /// A url-safe, unique, lower-case version of the name
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slug: Option<Box<str>>,
+    /// The games in the collection, including ones the service doesn't store
+    ///
+    /// Game/properties/id
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub games: Vec<GameId>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checksum: Option<Uuid>,
+    /// The last date this entry was updated in the IGDB database
+    #[serde(
+        default,
+        deserialize_with = "ts_seconds_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub updated_at: Option<DateTime<Utc>>,
+}
+
+impl QueryFields for Collection {
+    type Field = CollectionFields;
+
+    fn core_fields() -> &'static [CollectionFields] {
+        static FIELDS: &[CollectionFields] = &[
+            CollectionFields::Name,
+            CollectionFields::Slug,
+            CollectionFields::Games,
+            CollectionFields::Checksum,
+            CollectionFields::UpdatedAt,
+        ];
+        FIELDS
+    }
+}
+
+impl Endpoint for Collection {
+    const PATH: &'static str = "collections";
+}
+
 #[derive(Serialize, Deserialize, FieldNames, SparseDebug)]
 pub struct Platform {
     pub id: PlatformId,
