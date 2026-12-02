@@ -155,20 +155,6 @@ displayed_operands!(Integer: i32, i64, u32, u64);
 displayed_operands!(Float: i32, i64, u32, u64);
 displayed_operands!(Bool: bool);
 
-/// IDs can be given as plain numbers, besides their own type.
-impl<T> Operand<Id<T>> for u32 {
-    fn push_to(self, query: &mut String) {
-        let _ = write!(query, "{self}");
-    }
-}
-
-/// Lets numbers without a suffix, such as `[0, 4]`, be used as IDs.
-impl<T> Operand<Id<T>> for i32 {
-    fn push_to(self, query: &mut String) {
-        let _ = write!(query, "{self}");
-    }
-}
-
 impl Operand<Text> for &str {
     fn push_to(self, query: &mut String) {
         push_string_literal(query, self);

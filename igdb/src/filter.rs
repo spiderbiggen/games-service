@@ -167,12 +167,12 @@ impl<Q> std::ops::Not for Filter<Q> {
 /// with [`QueryBuilder::filter_raw`](crate::QueryBuilder::filter_raw).
 ///
 /// ```
-/// use igdb::models::{Game, GameFields};
+/// use igdb::models::{Game, GameFields, GenreId};
 /// use igdb::{Condition, Filter};
 ///
 /// let filter: Filter<Game> = Condition::eq(GameFields::slug, "doom")
 ///     .and(Condition::gt(GameFields::rating, 80))
-///     .and(Condition::any_of(GameFields::genres, [5, 12]));
+///     .and(Condition::any_of(GameFields::genres, [GenreId(5), GenreId(12)]));
 ///
 /// assert_eq!(
 ///     &*filter.render(),
@@ -194,6 +194,22 @@ impl<Q> std::ops::Not for Filter<Q> {
 /// # use igdb::Condition;
 /// # use igdb::models::{GameFields, GenreId};
 /// Condition::any_of(GameFields::platforms, [GenreId(5)]);
+/// ```
+///
+/// Not even for fields that hold the same kind of entity as a differently named one:
+///
+/// ```compile_fail,E0277
+/// # use igdb::Condition;
+/// # use igdb::models::{GameFields, ThemeId};
+/// Condition::any_of(GameFields::game_modes, [ThemeId(1)]);
+/// ```
+///
+/// A plain number isn't an ID either:
+///
+/// ```compile_fail,E0277
+/// # use igdb::Condition;
+/// # use igdb::models::GameFields;
+/// Condition::any_of(GameFields::genres, [5]);
 /// ```
 ///
 /// Only numbers, times and IDs are ordered:
@@ -238,8 +254,8 @@ impl<Q> std::ops::Not for Filter<Q> {
 ///
 /// ```compile_fail,E0308
 /// # use igdb::Condition;
-/// # use igdb::models::{Game, GenreFields};
-/// Condition::<Game>::eq(GenreFields::id, 5);
+/// # use igdb::models::{Game, GenreFields, GenreId};
+/// Condition::<Game>::eq(GenreFields::id, GenreId(5));
 /// ```
 pub struct Condition<Q> {
     _phantom: PhantomData<fn() -> Q>,
@@ -398,7 +414,7 @@ impl<Q> Condition<Q> {
 mod tests {
     use super::*;
     use chrono::{DateTime, Utc};
-    use igdb_types::{Game, GameFields, GameId, GameTypeId, GenreId};
+    use igdb_types::{FranchiseId, Game, GameFields, GameId, GameModeId, GameTypeId, GenreId};
     use std::num::NonZeroU32;
     use std::ops::Not;
 
@@ -442,12 +458,15 @@ mod tests {
         assert_eq!(&*filter.render(), r#"slug = ("doom","say-\"hi\"")"#);
     }
 
+    /// A game ID, which can't be 0.
+    fn game(id: u32) -> GameId {
+        GameId(NonZeroU32::new(id).unwrap())
+    }
+
     #[test]
-    fn filter_ids_take_their_own_type_or_numbers() {
-        let id = NonZeroU32::new(7).unwrap();
+    fn filter_ids_take_their_own_type() {
         for (filter, rendered) in [
-            (Condition::eq(GameFields::id, GameId(id)), "id = 7"),
-            (Condition::eq(GameFields::id, 7u32), "id = 7"),
+            (Condition::eq(GameFields::id, game(7)), "id = 7"),
             (
                 Condition::eq(GameFields::game_type, GameTypeId(4)),
                 "game_type = 4",
@@ -457,9 +476,18 @@ mod tests {
                 "genres = [5,12]",
             ),
             (
-                Condition::any_of(GameFields::genres, [5, 12]),
-                "genres = (5,12)",
+                Condition::any_of(GameFields::game_modes, [GameModeId(2), GameModeId(3)]),
+                "game_modes = (2,3)",
             ),
+            (
+                Condition::any_of(GameFields::similar_games, [game(1)]),
+                "similar_games = (1)",
+            ),
+            (
+                Condition::eq(GameFields::franchise, FranchiseId(9)),
+                "franchise = 9",
+            ),
+            (Condition::gt(GameFields::id, game(100)), "id > 100"),
         ] {
             assert_eq!(&*filter.render(), rendered);
         }
@@ -482,7 +510,7 @@ mod tests {
 
     #[test]
     fn filter_eq_int() {
-        let f = Condition::<Game>::eq(GameFields::id, 55u32);
+        let f = Condition::<Game>::eq(GameFields::id, game(55));
         assert_eq!(&*f.render(), "id = 55");
     }
 
@@ -506,51 +534,51 @@ mod tests {
 
     #[test]
     fn filter_any_of() {
-        let f = Condition::<Game>::any_of(GameFields::game_type, [0u32, 4, 8, 9]);
+        let f = Condition::<Game>::any_of(GameFields::game_type, [0, 4, 8, 9].map(GameTypeId));
         assert_eq!(&*f.render(), "game_type = (0,4,8,9)");
     }
 
     #[test]
     fn filter_all_of() {
-        let f = Condition::<Game>::all_of(GameFields::genres, [1u32, 2, 3]);
+        let f = Condition::<Game>::all_of(GameFields::genres, [1, 2, 3].map(GenreId));
         assert_eq!(&*f.render(), "genres = [1,2,3]");
     }
 
     #[test]
     fn filter_exclusive() {
-        let f = Condition::<Game>::exclusive(GameFields::genres, [1u32, 2]);
+        let f = Condition::<Game>::exclusive(GameFields::genres, [1, 2].map(GenreId));
         assert_eq!(&*f.render(), "genres = {1,2}");
     }
 
     #[test]
     fn filter_none_of() {
-        let f = Condition::<Game>::none_of(GameFields::genres, [1u32, 2, 3]);
+        let f = Condition::<Game>::none_of(GameFields::genres, [1, 2, 3].map(GenreId));
         assert_eq!(&*f.render(), "genres != (1,2,3)");
     }
 
     #[test]
     fn filter_and_chain() {
-        let a = Condition::<Game>::eq(GameFields::id, 1u32);
-        let b = Condition::<Game>::eq(GameFields::id, 2u32);
-        let c = Condition::<Game>::eq(GameFields::id, 3u32);
+        let a = Condition::<Game>::eq(GameFields::id, game(1));
+        let b = Condition::<Game>::eq(GameFields::id, game(2));
+        let c = Condition::<Game>::eq(GameFields::id, game(3));
         let f = a.and(b).and(c);
         assert_eq!(&*f.render(), "id = 1 & id = 2 & id = 3");
     }
 
     #[test]
     fn filter_or_chain() {
-        let a = Condition::<Game>::eq(GameFields::id, 1u32);
-        let b = Condition::<Game>::eq(GameFields::id, 2u32);
-        let c = Condition::<Game>::eq(GameFields::id, 3u32);
+        let a = Condition::<Game>::eq(GameFields::id, game(1));
+        let b = Condition::<Game>::eq(GameFields::id, game(2));
+        let c = Condition::<Game>::eq(GameFields::id, game(3));
         let f = a.or(b).or(c);
         assert_eq!(&*f.render(), "id = 1 | id = 2 | id = 3");
     }
 
     #[test]
     fn filter_or_inside_and() {
-        let a = Condition::<Game>::eq(GameFields::id, 1u32);
-        let b = Condition::<Game>::eq(GameFields::id, 2u32);
-        let c = Condition::<Game>::eq(GameFields::id, 3u32);
+        let a = Condition::<Game>::eq(GameFields::id, game(1));
+        let b = Condition::<Game>::eq(GameFields::id, game(2));
+        let c = Condition::<Game>::eq(GameFields::id, game(3));
         // (a | b).and(c) => "(a | b) & c"
         let f = a.or(b).and(c);
         assert_eq!(&*f.render(), "(id = 1 | id = 2) & id = 3");
@@ -558,9 +586,9 @@ mod tests {
 
     #[test]
     fn filter_and_inside_or() {
-        let a = Condition::<Game>::eq(GameFields::id, 1u32);
-        let b = Condition::<Game>::eq(GameFields::id, 2u32);
-        let c = Condition::<Game>::eq(GameFields::id, 3u32);
+        let a = Condition::<Game>::eq(GameFields::id, game(1));
+        let b = Condition::<Game>::eq(GameFields::id, game(2));
+        let c = Condition::<Game>::eq(GameFields::id, game(3));
         // (a & b).or(c) => "a & b | c" (no extra parens needed)
         let f = a.and(b).or(c);
         assert_eq!(&*f.render(), "id = 1 & id = 2 | id = 3");
@@ -568,7 +596,7 @@ mod tests {
 
     #[test]
     fn filter_not() {
-        let a = Condition::<Game>::eq(GameFields::id, 1u32);
+        let a = Condition::<Game>::eq(GameFields::id, game(1));
         let f = a.not();
         assert_eq!(&*f.render(), "!(id = 1)");
     }

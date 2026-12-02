@@ -1,5 +1,5 @@
 use igdb::filter::Condition;
-use igdb::models::{Game, GameFields};
+use igdb::models::{Game, GameFields, GameTypeId};
 use igdb::{Igdb, Limit, QueryBuilder, QueryFields};
 use std::env::var;
 use std::io::BufWriter;
@@ -25,7 +25,10 @@ async fn main() {
     let now = chrono::Utc::now();
     let limit = Limit::MAX;
     let filter = Condition::lt(GameFields::first_release_date, now)
-        .and(Condition::any_of(GameFields::game_type, [0, 4, 8, 9]))
+        .and(Condition::any_of(
+            GameFields::game_type,
+            [0, 4, 8, 9].map(GameTypeId),
+        ))
         .and(Condition::is_null(GameFields::version_parent));
     let builder = QueryBuilder::new()
         .fields(Game::core_fields())

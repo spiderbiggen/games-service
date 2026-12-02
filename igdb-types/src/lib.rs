@@ -8,99 +8,83 @@ use std::num::NonZeroU32;
 use url::Url;
 use uuid::Uuid;
 
-/// Makes ID types filterable: their fields can be compared with them.
-macro_rules! filterable_ids {
-    ($($id:ident),+) => {
+/// Defines the types of IDs. An ID prints as its number, and can be compared with in
+/// filters on the fields that hold it. A field can't be compared with the ID of
+/// another entity, or with a plain number.
+macro_rules! ids {
+    ($inner:ty: $($id:ident = $entity:literal),+ $(,)?) => {
         $(
+            #[doc = concat!("The ID of ", $entity, ".")]
+            #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+            pub struct $id(pub $inner);
+
+            impl Debug for $id {
+                fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    write!(f, "{}", self.0)
+                }
+            }
+
             impl FieldType for $id {
                 type Kind = kind::Id<$id>;
             }
 
             impl Operand<kind::Id<$id>> for $id {
                 fn push_to(self, query: &mut String) {
-                    Operand::<kind::Id<$id>>::push_to(u32::from(self.0), query);
+                    query.push_str(&self.0.to_string());
                 }
             }
         )+
     };
 }
 
-filterable_ids!(
-    GameId,
-    AgeRatingId,
-    AlterNativeNameId,
-    GameTypeId,
-    GenreId,
-    PlatformId
+// These wrap a non-zero number. A 0 from the API fails the whole response, which the
+// other types avoid.
+ids!(NonZeroU32:
+    GameId = "a game",
+    AgeRatingId = "an age rating",
+    AlterNativeNameId = "an alternative name",
 );
 
-#[derive(Serialize, Deserialize)]
-pub struct GameId(pub NonZeroU32);
-
-impl Debug for GameId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.0)
-    }
-}
-
-#[derive(Serialize, Deserialize)]
-pub struct AgeRatingId(pub NonZeroU32);
-
-impl Debug for AgeRatingId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.0)
-    }
-}
-
-#[derive(Serialize, Deserialize)]
-pub struct AlterNativeNameId(pub NonZeroU32);
-
-impl Debug for AlterNativeNameId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.0)
-    }
-}
-
-#[derive(Serialize, Deserialize)]
-pub struct GameTypeId(pub u32);
-
-impl Debug for GameTypeId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.0)
-    }
-}
-
-#[derive(Serialize, Deserialize)]
-pub struct GenreId(pub u32);
-
-impl Debug for GenreId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.0)
-    }
-}
-
-#[derive(Serialize, Deserialize)]
-pub struct PlatformId(pub u32);
-
-impl Debug for PlatformId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.0)
-    }
-}
+ids!(u32:
+    ArtworkId = "an artwork",
+    CollectionId = "a collection",
+    CoverId = "a cover",
+    ExternalGameId = "an external game",
+    FranchiseId = "a franchise",
+    GameEngineId = "a game engine",
+    GameLocalizationId = "a game localization",
+    GameModeId = "a game mode",
+    GameStatusId = "a game status",
+    GameTypeId = "a game type",
+    GenreId = "a genre",
+    InvolvedCompanyId = "an involved company",
+    KeywordId = "a keyword",
+    LanguageSupportId = "a language support",
+    MultiplayerModeId = "a multiplayer mode",
+    PlatformId = "a platform",
+    PlayerPerspectiveId = "a player perspective",
+    PopularityPrimitiveId = "a popularity primitive",
+    PopularityTypeId = "a popularity type",
+    ReleaseDateId = "a release date",
+    ScreenshotId = "a screenshot",
+    ThemeId = "a theme",
+    VideoId = "a game video",
+    WebsiteId = "a website",
+);
 
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(untagged)]
 pub enum CoverRef {
-    Id(u32),
+    Id(CoverId),
     Expanded {
-        id: u32,
+        id: CoverId,
         #[serde(skip_serializing_if = "Option::is_none")]
         image_id: Option<Box<str>>,
     },
 }
 
 impl FieldType for CoverRef {
-    type Kind = kind::Id<CoverRef>;
+    type Kind = kind::Id<CoverId>;
 }
 
 #[derive(Serialize, Deserialize, FieldNames, SparseDebug)]
@@ -119,15 +103,15 @@ pub struct Game {
     pub alternative_names: Vec<AlterNativeNameId>,
     /// Artwork/properties/id
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub artworks: Vec<u32>,
+    pub artworks: Vec<ArtworkId>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub bundles: Vec<u32>,
+    pub bundles: Vec<GameId>,
     /// GameType/properties/id
     #[serde(skip_serializing_if = "Option::is_none")]
     pub game_type: Option<GameTypeId>,
     /// Collection/properties/id
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub collections: Vec<u32>,
+    pub collections: Vec<CollectionId>,
     /// Cover/properties/id
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cover: Option<CoverRef>,
@@ -146,7 +130,7 @@ pub struct Game {
     pub expansions: Vec<GameId>,
     /// ExternalGame/properties/id
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub external_games: Vec<u32>,
+    pub external_games: Vec<ExternalGameId>,
     /// The first release date for this game
     #[serde(
         default,
@@ -160,27 +144,27 @@ pub struct Game {
     ///
     /// Franchise/properties/id
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub franchise: Option<u32>,
+    pub franchise: Option<FranchiseId>,
     /// Other franchises the game belongs to
     ///
     /// Franchise/properties/id
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub franchises: Vec<u32>,
+    pub franchises: Vec<FranchiseId>,
     /// The game engine used in this game
     ///
     /// GameEngine/properties/id
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub game_engines: Vec<u32>,
+    pub game_engines: Vec<GameEngineId>,
     /// Supported game localizations for this game. A region can have at most one game localization for a given game
     ///
     /// GameLocalization/properties/id
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub game_localizations: Vec<u32>,
+    pub game_localizations: Vec<GameLocalizationId>,
     /// Modes of gameplay
     ///
     /// GameMode/properties/id
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub game_modes: Vec<u32>,
+    pub game_modes: Vec<GameModeId>,
     /// Genres of the game
     ///
     /// Genre/properties/id
@@ -191,16 +175,16 @@ pub struct Game {
     pub hypes: Option<u32>,
     /// Company/properties/id
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub involved_companies: Vec<u32>,
+    pub involved_companies: Vec<InvolvedCompanyId>,
     /// Keyword/properties/id
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub keywords: Vec<u32>,
+    pub keywords: Vec<KeywordId>,
     /// LanguageSupport/properties/id
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub language_supports: Vec<u32>,
+    pub language_supports: Vec<LanguageSupportId>,
     /// MultiplayerMode/properties/id
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub multiplayer_modes: Vec<u32>,
+    pub multiplayer_modes: Vec<MultiplayerModeId>,
     /// The name of the game
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<Box<str>>,
@@ -216,7 +200,7 @@ pub struct Game {
     ///
     /// PlayerPerspectives/properties/id
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub player_perspectives: Vec<u32>,
+    pub player_perspectives: Vec<PlayerPerspectiveId>,
     /// Ports of this game
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ports: Vec<GameId>,
@@ -230,7 +214,7 @@ pub struct Game {
     ///
     /// ReleaseDate/properties/id
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub release_dates: Vec<u32>,
+    pub release_dates: Vec<ReleaseDateId>,
     /// Remakes of this game
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub remakes: Vec<GameId>,
@@ -241,10 +225,10 @@ pub struct Game {
     ///
     /// Screenshots/properties/id
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub screenshots: Vec<u32>,
+    pub screenshots: Vec<ScreenshotId>,
     /// Similar games
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub similar_games: Vec<u32>,
+    pub similar_games: Vec<GameId>,
     /// A url-safe, unique, lower-case version of the name
     #[serde(skip_serializing_if = "Option::is_none")]
     pub slug: Option<Box<str>>,
@@ -253,7 +237,7 @@ pub struct Game {
     pub standalone_expansions: Vec<GameId>,
     /// GameStatus/properties/id
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub game_status: Option<u32>,
+    pub game_status: Option<GameStatusId>,
     /// A short description of a games story
     #[serde(skip_serializing_if = "Option::is_none")]
     pub storyline: Option<Box<str>>,
@@ -267,7 +251,7 @@ pub struct Game {
     ///
     /// Theme/properties/id
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub themes: Vec<u32>,
+    pub themes: Vec<ThemeId>,
     /// Average rating based on both IGDB user and external critic scores
     #[serde(skip_serializing_if = "Option::is_none")]
     pub total_rating: Option<f64>,
@@ -295,12 +279,12 @@ pub struct Game {
     ///
     /// GameVideo/properties/id
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub videos: Vec<u32>,
+    pub videos: Vec<VideoId>,
     /// Websites associated with this game
     ///
     /// Website/properties/id
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub websites: Vec<u32>,
+    pub websites: Vec<WebsiteId>,
     /// Hash of the object
     #[serde(skip_serializing_if = "Option::is_none")]
     pub checksum: Option<Uuid>,
@@ -328,7 +312,7 @@ impl Endpoint for Game {
 
 #[derive(Serialize, Deserialize, FieldNames, SparseDebug)]
 pub struct Genre {
-    pub id: u32,
+    pub id: GenreId,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<Box<str>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -350,7 +334,7 @@ impl Endpoint for Genre {
 
 #[derive(Serialize, Deserialize, FieldNames, SparseDebug)]
 pub struct Platform {
-    pub id: u32,
+    pub id: PlatformId,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<Box<str>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -373,12 +357,12 @@ impl Endpoint for Platform {
 /// A single popularity value of a game (an IGDB `PopScore` primitive).
 #[derive(Serialize, Deserialize, FieldNames, SparseDebug)]
 pub struct PopularityPrimitive {
-    pub id: u32,
+    pub id: PopularityPrimitiveId,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub game_id: Option<GameId>,
     /// ID of the popularity type, which says what `value` measures
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub popularity_type: Option<u32>,
+    pub popularity_type: Option<PopularityTypeId>,
     /// Only comparable between values of the same popularity type
     #[serde(skip_serializing_if = "Option::is_none")]
     pub value: Option<f64>,
