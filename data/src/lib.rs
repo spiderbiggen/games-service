@@ -362,7 +362,7 @@ pub struct ListGamesQuery {
     pub limit: u32,
     pub offset: u32,
     pub kind: Option<u32>,
-    /// Case-insensitive substring of the name, matched literally.
+    /// Case- and accent-insensitive substring of the name, matched literally.
     pub name: Option<String>,
     /// `Some(true)` keeps only multiplayer games. `Some(false)` keeps the rest,
     /// including games without game modes.
@@ -428,9 +428,9 @@ fn list_games_query(query: &ListGamesQuery) -> QueryBuilder<Postgres> {
         sql.push(" AND g.kind = ").push_bind(kind as i32);
     }
     if let Some(name) = &query.name {
-        sql.push(" AND g.name ILIKE ")
+        sql.push(" AND immutable_unaccent(g.name) ILIKE immutable_unaccent(")
             .push_bind(format!("%{}%", escape_like(name)))
-            .push(r" ESCAPE '\'");
+            .push(r") ESCAPE '\'");
     }
     if let Some(genre_id) = query.genre_id {
         sql.push(" AND ")
@@ -463,12 +463,12 @@ fn list_games_query(query: &ListGamesQuery) -> QueryBuilder<Postgres> {
         (SortField::Popularity, _) => {
             if let Some(name) = &query.name {
                 // These compare the name as typed, not the pattern.
-                sql.push("CASE WHEN lower(g.name) = lower(")
+                sql.push("CASE WHEN lower(immutable_unaccent(g.name)) = lower(immutable_unaccent(")
                     .push_bind(name.as_str())
-                    .push(") THEN 0 WHEN p.popularity IS NOT NULL THEN 1")
-                    .push(" WHEN starts_with(lower(g.name), lower(")
+                    .push(")) THEN 0 WHEN p.popularity IS NOT NULL THEN 1")
+                    .push(" WHEN starts_with(lower(immutable_unaccent(g.name)), lower(immutable_unaccent(")
                     .push_bind(name.as_str())
-                    .push(")) THEN 2 ELSE 3 END, ");
+                    .push("))) THEN 2 ELSE 3 END, ");
             }
             sql.push("p.popularity DESC NULLS LAST, g.total_rating_count DESC NULLS LAST, g.id");
         }
