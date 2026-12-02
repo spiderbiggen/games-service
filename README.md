@@ -158,7 +158,7 @@ cargo test -p igdb -- --ignored
 
 ### Releases
 
-Pushing a `vX.Y.Z` tag runs the `Deployment (Cross)` workflow: it builds musl binaries (amd64, arm64), publishes a Docker image to GHCR, generates the changelog and creates the GitHub release. Tags with a suffix, such as `v1.2.3-rc.1`, are marked as pre-releases. For stable tags it then triggers a Portainer redeploy by POSTing to the webhook in the `PORTAINER_WEBHOOK_URL` repository secret; set the secret before pushing the first tag, or that job fails. The new version applies its database migrations as soon as it starts, so take any backup before pushing the tag.
+Pushing a `vX.Y.Z` tag runs the `Deployment` workflow. It first checks that the tag matches the version in `Cargo.toml` and `Cargo.lock` (bump both before tagging) and that no release exists for the tag yet; never create the release by hand, because releases are immutable and the workflow creates it. Then it builds musl binaries (amd64, arm64), publishes a Docker image to GHCR, generates the changelog and creates the GitHub release. Tags with a suffix, such as `v1.2.3-rc.1`, are marked as pre-releases. For stable tags it then triggers a Portainer redeploy by POSTing to the webhook in the `PORTAINER_WEBHOOK_URL` repository secret; set the secret before pushing the first tag, or that job fails. The new version applies its database migrations as soon as it starts, so take any backup before pushing the tag.
 
 ## Layout
 

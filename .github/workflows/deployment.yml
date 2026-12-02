@@ -1,4 +1,4 @@
-name: Deployment (Cross)
+name: Deployment
 
 on:
   push:
@@ -21,7 +21,51 @@ env:
 
 
 jobs:
+  # Fail before building or publishing anything when the release cannot be created correctly:
+  # the tag must match the crate versions (otherwise the images would be tagged with a version the
+  # binaries do not report) and no published release may exist for it yet.
+  verify-version:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check the tag matches the crate versions
+        if: github.ref_type == 'tag'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          expected="${TAG#v}"
+          status=0
+          manifest=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1 | tr -d '\r')
+          lock=$(awk '$0 == "name = \"games-service\"" { getline; print; exit }' Cargo.lock \
+            | sed -n 's/^version = "\(.*\)"$/\1/p' | tr -d '\r')
+          for found in "$manifest:Cargo.toml" "$lock:Cargo.lock"; do
+            if [[ "${found%%:*}" != "$expected" ]]; then
+              echo "::error::Tag $TAG expects version $expected but ${found#*:} has '${found%%:*}'"
+              status=1
+            fi
+          done
+          exit "$status"
+
+      # Release immutability is enabled: a published release cannot be changed, and its tag name stays
+      # reserved even if the release is deleted. A release made by hand therefore makes the
+      # "Create Release" step fail at the very end, after the images are already published. Never
+      # create the release by hand; the changelog job does it.
+      - name: Check no release exists for the tag yet
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [[ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)" == "false" ]]; then
+            echo "::error::A published release for $TAG already exists. Releases are created by this workflow, never by hand. With release immutability the tag name is now reserved: cut a new version instead."
+            exit 1
+          fi
+
   build:
+    needs: verify-version
     runs-on: ${{ matrix.info.os }}
     timeout-minutes: 18
     outputs:
@@ -141,12 +185,43 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Find previous release tag
+        id: previous-tag
+        env:
+          CURRENT_TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          previous_tag=""
+          while read -r tag; do
+            [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || continue
+            [[ "$tag" == "$CURRENT_TAG" ]] && continue
+
+            # The changelog must start at the previous *published release*. A tag without one (for
+            # example a release that failed) would hide the changes made since the last real release.
+            [[ "$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null </dev/null)" == "false" ]] || continue
+
+            # Stable releases should start at the previous stable release.
+            if [[ "$CURRENT_TAG" == *-* || "$tag" != *-* ]]; then
+              previous_tag="$tag"
+              break
+            fi
+          done < <(git tag --merged "$CURRENT_TAG" --sort=-version:refname)
+
+          echo "tag=$previous_tag" >> "$GITHUB_OUTPUT"
+
       - name: Update CHANGELOG
         id: changelog
         uses: requarks/changelog-action@7ce6be4c4d2233ae2a943694ca34f23aeafa1054 # v1.11.0
         with:
           token: ${{ github.token }}
-          tag: ${{ github.ref_name }}
+          fromTag: ${{ github.ref_name }}
+          toTag: ${{ steps.previous-tag.outputs.tag }}
+          excludeScopes: deps,release,ci,docs,tests,examples,build,devops,infra,workflow
+
 
       - name: Create Release
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
@@ -160,7 +235,7 @@ jobs:
   deploy:
     needs: publish
     # Skip pre-releases (v1.2.3-rc.1); `latest` is only moved for stable tags.
-    if: ${{ !contains(github.ref_name, '-') }}
+    if: ${{ github.ref_type == 'tag' && !contains(github.ref_name, '-') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
