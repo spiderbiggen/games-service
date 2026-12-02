@@ -60,7 +60,6 @@ The games are returned in a `games` array. `GET /games/{id}` returns a single ga
       "slug": "the-witcher-3-wild-hunt",
       "name": "The Witcher 3: Wild Hunt",
       "summary": "...",
-      "cover_image_id": null,
       "genre_ids": [12, 31],
       "platform_ids": [6, 48, 49],
       "first_release_date": "2015-05-19T00:00:00Z",
@@ -73,7 +72,7 @@ The games are returned in a `games` array. `GET /games/{id}` returns a single ga
 }
 ```
 
-`summary`, `total_rating` and `total_rating_count` are `null` when there is no value. `cover_image_id` is not filled in yet, so it is always `null`. `created_at` and `updated_at` are IGDB's timestamps. Genre and platform names are stored, but no endpoint serves them yet.
+`summary`, `total_rating` and `total_rating_count` are left out when there is no value. `cover_image_id` is not filled in yet, so it is always left out. `created_at` and `updated_at` are IGDB's timestamps. Genre and platform names are stored, but no endpoint serves them yet.
 
 ### Webhook
 

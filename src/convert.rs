@@ -85,7 +85,14 @@ mod tests {
     /// Guards the API response against accidental changes.
     #[test]
     fn serialized_game_has_the_public_fields_only() {
-        let game = game_from_igdb(igdb_game(json!({"game_modes": [2], "themes": [42]}))).unwrap();
+        let game = game_from_igdb(igdb_game(json!({
+            "game_modes": [2],
+            "themes": [42],
+            "summary": "A summary",
+            "total_rating": 80.5,
+            "total_rating_count": 12,
+        })))
+        .unwrap();
 
         let serialized = serde_json::to_value(game).unwrap();
 
@@ -99,7 +106,6 @@ mod tests {
         assert_eq!(
             keys,
             [
-                "cover_image_id",
                 "created_at",
                 "first_release_date",
                 "genre_ids",
@@ -114,5 +120,23 @@ mod tests {
                 "updated_at",
             ]
         );
+    }
+
+    #[test]
+    fn serialized_game_leaves_out_fields_without_a_value() {
+        let game = game_from_igdb(igdb_game(json!({}))).unwrap();
+
+        let serialized = serde_json::to_value(game).unwrap();
+
+        let object = serialized.as_object().unwrap();
+        for key in [
+            "summary",
+            "cover_image_id",
+            "total_rating",
+            "total_rating_count",
+        ] {
+            assert!(!object.contains_key(key), "{key} should be left out");
+        }
+        assert!(object["genre_ids"].is_array(), "empty lists are kept");
     }
 }

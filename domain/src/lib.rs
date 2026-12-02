@@ -39,13 +39,16 @@ pub struct GamePopularity {
     pub popularity: f64,
 }
 
+/// A game as the API returns it. Fields without a value are left out of the JSON.
 #[derive(Debug, Clone, Serialize)]
 pub struct Game {
     pub id: GameId,
     pub kind: GameTypeId,
     pub slug: String,
     pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub cover_image_id: Option<String>,
     pub genre_ids: Vec<u32>,
     pub platform_ids: Vec<u32>,
@@ -56,7 +59,9 @@ pub struct Game {
     #[serde(skip_serializing)]
     pub theme_ids: Vec<u32>,
     pub first_release_date: DateTime<Utc>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub total_rating: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub total_rating_count: Option<u32>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
