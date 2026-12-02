@@ -85,4 +85,4 @@ Polling cannot detect deletions. They only arrive through `POST /webhooks/igdb/g
 
 - Commit messages follow Conventional Commits (`feat:`, `fix:`, `chore(deps):`).
 - Dependency bumps come from Renovate. Don't hand-edit `Cargo.lock` beyond what cargo produces.
-- Pushing a `vX.Y.Z` tag triggers `.github/workflows/docker-image.yml`, which builds the Docker image and creates the GitHub release. Don't tag or create releases unless asked.
+- Pushing a `vX.Y.Z` tag triggers `.github/workflows/docker-image.yml`, which builds the Docker image, creates the GitHub release and, for stable tags, triggers the Portainer redeploy (`deploy` job, secret `PORTAINER_WEBHOOK_URL`). Don't tag or create releases unless asked.
