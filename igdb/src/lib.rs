@@ -135,9 +135,9 @@ async fn forget_token(cache: &RwLock<Option<AccessToken>>, rejected: &str) {
 /// one. Other failures are returned as they are. [`error::Error::is_temporary`]
 /// tells whether making the request again can help.
 #[derive(Clone)]
-pub struct Igdb<'config> {
-    client_id: &'config str,
-    client_secret: &'config str,
+pub struct Igdb {
+    client_id: Arc<str>,
+    client_secret: Arc<str>,
     client: reqwest::Client,
     governor: Arc<DefaultDirectRateLimiter>,
     access_token: Arc<RwLock<Option<AccessToken>>>,
@@ -145,21 +145,24 @@ pub struct Igdb<'config> {
     token_url: Arc<str>,
 }
 
-impl<'config> Igdb<'config> {
+impl Igdb {
     /// Creates a client for the live API, with a rate limiter of its own that
     /// allows [`IGDB_RATE_LIMIT`].
     ///
     /// # Errors
     /// If the client ID can't be sent in a header, or the HTTP client can't be
     /// initialized.
-    pub fn new(client_id: &'config str, client_secret: &'config str) -> Result<Self, BuilderError> {
+    pub fn new(
+        client_id: impl Into<Arc<str>>,
+        client_secret: impl Into<Arc<str>>,
+    ) -> Result<Self, BuilderError> {
         let client = client_builder(CONNECT_TIMEOUT, REQUEST_TIMEOUT);
-        Self::build(client_id, client_secret, client)
+        Self::build(client_id.into(), client_secret.into(), client)
     }
 
     fn build(
-        client_id: &'config str,
-        client_secret: &'config str,
+        client_id: Arc<str>,
+        client_secret: Arc<str>,
         client: reqwest::ClientBuilder,
     ) -> Result<Self, BuilderError> {
         let mut header_map = reqwest::header::HeaderMap::with_capacity(1);
@@ -228,8 +231,8 @@ impl<'config> Igdb<'config> {
         let request = request_token(
             &self.client,
             &self.token_url,
-            self.client_id,
-            self.client_secret,
+            &self.client_id,
+            &self.client_secret,
         );
         cached_token(&self.access_token, request).await
     }
@@ -640,7 +643,7 @@ mod tests {
     /// A client for a fake server which gives `replies` to the requests it gets,
     /// for tokens and from the API, in order. Returns the client and the requests
     /// the server received.
-    fn fake_api(replies: Vec<Reply>) -> (Igdb<'static>, Requests) {
+    fn fake_api(replies: Vec<Reply>) -> (Igdb, Requests) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let requests = Requests::default();
@@ -657,7 +660,9 @@ mod tests {
         });
 
         let client = client_builder(CONNECT_TIMEOUT, REQUEST_TIMEOUT).no_proxy();
-        let igdb = Igdb::build("id", SECRET, client)
+        // The strings are gone by the time the client makes a request.
+        let (id, secret) = (String::from("id"), String::from(SECRET));
+        let igdb = Igdb::build(id.as_str().into(), secret.as_str().into(), client)
             .unwrap()
             .with_api_url(&format!("http://{address}/v4"))
             .unwrap()
@@ -680,7 +685,7 @@ mod tests {
             .expect("the request should finish")
     }
 
-    async fn ids(igdb: &Igdb<'_>) -> Result<Vec<u32>, Error> {
+    async fn ids(igdb: &Igdb) -> Result<Vec<u32>, Error> {
         finished(igdb.post_json("games", None)).await
     }
 
@@ -803,6 +808,20 @@ mod tests {
 
         forget_token(&cache, "cached").await;
         assert!(cache.read().await.is_none());
+    }
+
+    #[test]
+    fn client_owns_its_credentials() {
+        fn is_owned<T: Send + Sync + 'static>() {}
+        is_owned::<Igdb>();
+
+        let (id, secret) = (String::from("id"), String::from("secret"));
+        let igdb = Igdb::new(id.as_str(), secret.as_str()).unwrap();
+        drop((id, secret));
+        // A clone shares the credentials and can be sent to another thread.
+        std::thread::spawn(move || drop(igdb.clone()))
+            .join()
+            .unwrap();
     }
 
     #[tokio::test]

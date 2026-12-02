@@ -5,18 +5,12 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::time::Instant;
 
-fn client_id() -> &'static str {
-    let client_id = var("IGDB_CLIENT_ID")
-        .expect("IGDB_CLIENT_ID should be set as an environment variable")
-        .into_boxed_str();
-    Box::leak(client_id)
+fn client_id() -> String {
+    var("IGDB_CLIENT_ID").expect("IGDB_CLIENT_ID should be set as an environment variable")
 }
 
-fn client_secret() -> &'static str {
-    let client_secret = var("IGDB_CLIENT_SECRET")
-        .expect("IGDB_CLIENT_ID should be set as an environment variable")
-        .into_boxed_str();
-    Box::leak(client_secret)
+fn client_secret() -> String {
+    var("IGDB_CLIENT_SECRET").expect("IGDB_CLIENT_SECRET should be set as an environment variable")
 }
 
 #[tokio::main]
