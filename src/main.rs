@@ -85,7 +85,7 @@ fn start_sync(igdb: Igdb, pool: PgPool, sync_interval: Duration) {
 
 fn get_app_state(config: Config) -> anyhow::Result<AppState> {
     // Connect to PostgreSQL and run pending migrations.
-    let pool = PgPoolOptions::new().connect_lazy(&config.database_url)?;
+    let pool = PgPoolOptions::new().connect_lazy_with(config.connect_options()?);
 
     let igdb = Igdb::new(config.igdb_client_id, config.igdb_client_secret)?;
 

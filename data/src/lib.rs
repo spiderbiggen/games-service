@@ -3,8 +3,8 @@
 use chrono::{DateTime, Utc};
 use domain::{Game, GameId, GamePopularity, GameType, GameTypeId, Genre, Platform};
 pub use sqlx::PgPool;
-pub use sqlx::postgres::PgPoolOptions;
 use sqlx::postgres::PgQueryResult;
+pub use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{Postgres, QueryBuilder};
 use std::num::NonZeroU32;
 
