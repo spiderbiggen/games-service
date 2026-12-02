@@ -1,7 +1,10 @@
 #![allow(clippy::cast_possible_wrap, clippy::cast_sign_loss)]
 
 use chrono::{DateTime, Utc};
-use domain::{Collection, Game, GameId, GamePopularity, GameType, GameTypeId, Genre, Platform};
+use domain::{
+    Collection, CollectionId, CollectionSummary, Game, GameId, GamePopularity, GameType,
+    GameTypeId, Genre, Platform, SearchResult,
+};
 pub use sqlx::PgPool;
 use sqlx::postgres::PgQueryResult;
 pub use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -341,6 +344,118 @@ pub async fn replace_collections(pool: &PgPool, collections: &[Collection]) -> R
     .await?;
     transaction.commit().await?;
     Ok(())
+}
+
+/// Ranks the games and the collections whose name contains `name`, so that one
+/// request can serve a search box. A collection scores the summed popularity of its
+/// stored games that [`list_games`] lists, so a series ranks above its games.
+///
+/// The order is the one of [`SortField::Popularity`] with a name: exact matches
+/// first, then entries with a score, then prefix matches, then the rest. Entries
+/// with the same rank go by game rating count and then id, collections before
+/// games.
+///
+/// Collections without a listed game are left out. Like [`list_games`], the
+/// statement isn't cached, so `PostgreSQL` plans it for the actual name.
+pub async fn search(pool: &PgPool, name: &str, limit: u32) -> Result<Vec<SearchResult>> {
+    /// A ranked hit. `game_count` is only set for collections.
+    #[derive(sqlx::FromRow)]
+    struct Hit {
+        kind: String,
+        id: i32,
+        collection_name: Option<String>,
+        collection_slug: Option<String>,
+        game_count: Option<i64>,
+    }
+
+    // The tiers are those of the popularity sort of `list_games_query`. The values are
+    // bound as $1 (the escaped pattern), $2 (the name as typed), $3 (the erotic theme)
+    // and $4 (the limit).
+    let hits: Vec<Hit> = sqlx::query_as(
+        r"
+        SELECT kind, id, collection_name, collection_slug, game_count FROM (
+            SELECT 'game' AS kind, g.id, NULL::TEXT AS collection_name,
+                   NULL::TEXT AS collection_slug, NULL::BIGINT AS game_count,
+                   CASE WHEN lower(immutable_unaccent(g.name)) = lower(immutable_unaccent($2)) THEN 0
+                        WHEN p.popularity IS NOT NULL THEN 1
+                        WHEN starts_with(lower(immutable_unaccent(g.name)),
+                                         lower(immutable_unaccent($2))) THEN 2
+                        ELSE 3 END AS tier,
+                   p.popularity AS score, g.total_rating_count AS rating_count
+            FROM games g
+            LEFT JOIN game_popularity p ON p.game_id = g.id
+            WHERE NOT ($3 = ANY(g.theme_ids))
+              AND immutable_unaccent(g.name) ILIKE immutable_unaccent($1) ESCAPE '\'
+            UNION ALL
+            SELECT 'collection', c.id, c.name, c.slug, s.game_count,
+                   CASE WHEN lower(immutable_unaccent(c.name)) = lower(immutable_unaccent($2)) THEN 0
+                        WHEN s.score IS NOT NULL THEN 1
+                        WHEN starts_with(lower(immutable_unaccent(c.name)),
+                                         lower(immutable_unaccent($2))) THEN 2
+                        ELSE 3 END,
+                   s.score, NULL
+            FROM collections c
+            CROSS JOIN LATERAL (
+                SELECT COUNT(*) AS game_count, SUM(p.popularity) AS score
+                FROM collection_games cg
+                JOIN games cgg ON cgg.id = cg.game_id AND NOT ($3 = ANY(cgg.theme_ids))
+                LEFT JOIN game_popularity p ON p.game_id = cg.game_id
+                WHERE cg.collection_id = c.id
+            ) s
+            WHERE s.game_count > 0
+              AND immutable_unaccent(c.name) ILIKE immutable_unaccent($1) ESCAPE '\'
+        ) hit
+        ORDER BY tier, score DESC NULLS LAST, rating_count DESC NULLS LAST, kind, id
+        LIMIT $4",
+    )
+    .bind(format!("%{}%", escape_like(name)))
+    .bind(name)
+    .bind(EROTIC_THEME_ID)
+    .bind(i64::from(limit))
+    .persistent(false)
+    .fetch_all(pool)
+    .await?;
+
+    let game_ids: Vec<i32> = hits
+        .iter()
+        .filter(|hit| hit.kind == "game")
+        .map(|hit| hit.id)
+        .collect();
+    let mut games: std::collections::HashMap<i32, Game> = sqlx::query_as!(
+        GameRow,
+        "SELECT id, kind, slug, name, summary, cover_image_id, genre_ids, platform_ids,
+                game_mode_ids, theme_ids, first_release_date, total_rating, total_rating_count,
+                created_at, updated_at
+         FROM games
+         WHERE id = ANY($1)",
+        &game_ids
+    )
+    .fetch_all(pool)
+    .await?
+    .into_iter()
+    .filter_map(|row| {
+        let id = row.id;
+        Game::try_from(row).ok().map(|game| (id, game))
+    })
+    .collect();
+
+    // A game deleted between the two statements is simply missing.
+    Ok(hits
+        .into_iter()
+        .filter_map(|hit| match hit.kind.as_str() {
+            "game" => games
+                .remove(&hit.id)
+                .map(|game| SearchResult::Game(Box::new(game))),
+            _ => Some(SearchResult::Collection(CollectionSummary {
+                id: CollectionId(hit.id as u32),
+                name: hit.collection_name?,
+                slug: hit.collection_slug?,
+                game_count: hit
+                    .game_count
+                    .map_or(0, |n| u32::try_from(n).unwrap_or(u32::MAX)),
+            })),
+        })
+        .collect())
 }
 
 // ---------------------------------------------------------------------------

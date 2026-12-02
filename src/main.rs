@@ -100,6 +100,7 @@ fn get_router() -> Router<Arc<AppState>> {
     let (sensitive_request_layer, sensitive_response_layer) = sensitive_headers_layers();
     Router::new()
         .merge(routes::games::router())
+        .merge(routes::search::router())
         .merge(routes::webhook::router())
         .layer(
             ServiceBuilder::new()

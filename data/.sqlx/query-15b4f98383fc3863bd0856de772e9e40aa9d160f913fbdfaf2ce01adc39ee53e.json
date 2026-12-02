@@ -1,0 +1,196 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, kind, slug, name, summary, cover_image_id, genre_ids, platform_ids,\n                game_mode_ids, theme_ids, first_release_date, total_rating, total_rating_count,\n                created_at, updated_at\n         FROM games\n         WHERE id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "games",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "kind",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "games",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "slug",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "games",
+            "name": "slug"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "games",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "summary",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "games",
+            "name": "summary"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "cover_image_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "games",
+            "name": "cover_image_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "genre_ids",
+        "type_info": "Int4Array",
+        "origin": {
+          "Table": {
+            "table": "games",
+            "name": "genre_ids"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "platform_ids",
+        "type_info": "Int4Array",
+        "origin": {
+          "Table": {
+            "table": "games",
+            "name": "platform_ids"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "game_mode_ids",
+        "type_info": "Int4Array",
+        "origin": {
+          "Table": {
+            "table": "games",
+            "name": "game_mode_ids"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "theme_ids",
+        "type_info": "Int4Array",
+        "origin": {
+          "Table": {
+            "table": "games",
+            "name": "theme_ids"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "first_release_date",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "games",
+            "name": "first_release_date"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "total_rating",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "games",
+            "name": "total_rating"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "total_rating_count",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "games",
+            "name": "total_rating_count"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "games",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "games",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "15b4f98383fc3863bd0856de772e9e40aa9d160f913fbdfaf2ce01adc39ee53e"
+}
