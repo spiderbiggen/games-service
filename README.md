@@ -90,6 +90,7 @@ The service syncs in the background on startup, and again `SYNC_INTERVAL_HOURS` 
 - Until a sync has succeeded, all matching games are fetched. After that, only games updated or released since the last successful sync are fetched.
 - A run only counts as successful if every game request and save worked, so the next run covers anything a failed one missed.
 - Syncing never deletes games. Deletions only arrive through the webhook.
+- Collections (series of games, with the ids of their games) are fetched in full every run and replaced in one transaction, because a collection changes when its games do. As with popularity, the old ones are kept if a request fails or IGDB returns nothing or less than half as many as are stored, and a failure doesn't affect the rest of the run. No endpoint serves them yet. If IGDB's data really has shrunk that much, empty the `collections` table to accept it.
 - Popularity changes without games being updated, so it is replaced in full at the start of every run. The old values are kept if any request fails, or if IGDB returns nothing or less than half as many values as are stored. A popularity failure doesn't affect the rest of the run. If IGDB's data really has shrunk that much, empty the `game_popularity` table to accept it.
 
 ### Upgrading to popularity data
