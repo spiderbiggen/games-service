@@ -1167,6 +1167,7 @@ name = "igdb-field-derive"
 version = "0.1.0"
 dependencies = [
  "igdb-core",
+ "proc-macro2",
  "quote",
  "syn 3.0.10",
 ]
@@ -1179,6 +1180,7 @@ dependencies = [
  "igdb-core",
  "igdb-field-derive",
  "serde",
+ "serde_json",
  "url",
  "uuid",
 ]

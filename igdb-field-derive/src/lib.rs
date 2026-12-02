@@ -75,8 +75,9 @@
 //!
 
 use proc_macro::TokenStream;
+use proc_macro2::TokenStream as TokenStream2;
 use quote::{format_ident, quote};
-use syn::{Data, DeriveInput, Fields, parse_macro_input};
+use syn::{Data, DeriveInput, Field, Fields, Type, parse_macro_input};
 
 /// Derives field name constants for a struct.
 ///
@@ -232,6 +233,171 @@ pub fn derive_field_names(input: TokenStream) -> TokenStream {
     };
 
     output.into()
+}
+
+/// Derives `Debug` for a struct so that it leaves out the fields that have no value.
+///
+/// For a field of type
+/// - `Option<T>`, the output has the field's value without the `Some`, or nothing
+///   for `None`;
+/// - `Vec<T>`, the output has the field, or nothing if it is empty;
+/// - any other type, the output always has the field.
+///
+/// The type is recognised by the last segment of its path, so an alias of `Option`
+/// or `Vec` counts as any other type. Raw identifiers print without the `r#`.
+///
+/// A field with `#[sparse_debug(as_str)]` prints the result of its `as_str()`
+/// (also on the value inside an `Option`), which is a much shorter output than
+/// the `Debug` of types such as `url::Url`.
+///
+/// # Example
+///
+/// ```rust
+/// # use igdb_field_derive::SparseDebug;
+/// #[derive(SparseDebug)]
+/// struct Game {
+///     id: u32,
+///     name: Option<String>,
+///     summary: Option<String>,
+///     genres: Vec<u32>,
+///     themes: Vec<u32>,
+/// }
+///
+/// # fn main() {
+/// let game = Game {
+///     id: 7,
+///     name: Some("Doom".to_owned()),
+///     summary: None,
+///     genres: vec![5, 12],
+///     themes: vec![],
+/// };
+/// assert_eq!(format!("{game:?}"), r#"Game { id: 7, name: "Doom", genres: [5, 12] }"#);
+/// # }
+/// ```
+///
+/// It only works for structs with named fields, and the only attribute is `as_str`:
+///
+/// ```compile_fail
+/// # use igdb_field_derive::SparseDebug;
+/// #[derive(SparseDebug)]
+/// enum Kind {
+///     A,
+/// }
+/// ```
+///
+/// ```compile_fail
+/// # use igdb_field_derive::SparseDebug;
+/// #[derive(SparseDebug)]
+/// struct Pair(u8, u8);
+/// ```
+///
+/// ```compile_fail
+/// # use igdb_field_derive::SparseDebug;
+/// #[derive(SparseDebug)]
+/// struct Named {
+///     #[sparse_debug(hidden)]
+///     name: u8,
+/// }
+/// ```
+#[proc_macro_derive(SparseDebug, attributes(sparse_debug))]
+pub fn derive_sparse_debug(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    sparse_debug(&input)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
+fn sparse_debug(input: &DeriveInput) -> syn::Result<TokenStream2> {
+    let name = &input.ident;
+    let Data::Struct(data) = &input.data else {
+        return Err(syn::Error::new_spanned(
+            name,
+            "SparseDebug can only be derived for structs",
+        ));
+    };
+    let Fields::Named(fields) = &data.fields else {
+        return Err(syn::Error::new_spanned(
+            name,
+            "SparseDebug can only be derived for structs with named fields",
+        ));
+    };
+
+    let mut statements = Vec::with_capacity(fields.named.len());
+    for field in &fields.named {
+        let ident = field.ident.as_ref().expect("the fields are named");
+        let label = ident.to_string();
+        let label = label.strip_prefix("r#").unwrap_or(&label);
+        // What is printed for a value that is a reference to the field's type.
+        let shown = if has_as_str(field)? {
+            quote! { &value.as_str() }
+        } else {
+            quote! { value }
+        };
+        statements.push(match last_segment(&field.ty).as_deref() {
+            Some("Option") => quote! {
+                if let ::core::option::Option::Some(value) = &self.#ident {
+                    debug.field(#label, #shown);
+                }
+            },
+            Some("Vec") => quote! {
+                if !self.#ident.is_empty() {
+                    debug.field(#label, &self.#ident);
+                }
+            },
+            _ => quote! {
+                let value = &self.#ident;
+                debug.field(#label, #shown);
+            },
+        });
+    }
+
+    // Like the standard derive, which needs every type parameter to be `Debug`.
+    let mut generics = input.generics.clone();
+    for parameter in generics.type_params_mut() {
+        parameter.bounds.push(syn::parse_quote!(::core::fmt::Debug));
+    }
+    let (impl_generics, type_generics, where_clause) = generics.split_for_impl();
+    let name_label = name.to_string();
+    Ok(quote! {
+        impl #impl_generics ::core::fmt::Debug for #name #type_generics #where_clause {
+            fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                let mut debug = f.debug_struct(#name_label);
+                #(#statements)*
+                debug.finish()
+            }
+        }
+    })
+}
+
+/// Whether the field has `#[sparse_debug(as_str)]`.
+fn has_as_str(field: &Field) -> syn::Result<bool> {
+    let mut as_str = false;
+    for attribute in &field.attrs {
+        if !attribute.path().is_ident("sparse_debug") {
+            continue;
+        }
+        attribute.parse_nested_meta(|meta| {
+            if meta.path.is_ident("as_str") {
+                as_str = true;
+                Ok(())
+            } else {
+                Err(meta.error("expected `as_str`"))
+            }
+        })?;
+    }
+    Ok(as_str)
+}
+
+/// The name of the last segment of the path of `ty`, such as `Option` for `Option<u32>`.
+fn last_segment(ty: &Type) -> Option<String> {
+    match ty {
+        Type::Path(path) => path
+            .path
+            .segments
+            .last()
+            .map(|segment| segment.ident.to_string()),
+        _ => None,
+    }
 }
 
 fn to_pascal_case(snake_case: &str) -> String {
