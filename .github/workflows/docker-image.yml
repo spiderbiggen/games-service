@@ -156,3 +156,16 @@ jobs:
           make_latest: ${{ !contains(github.ref_name, '-') }}
           body: ${{ steps.changelog.outputs.changes }}
           token: ${{ github.token }}
+
+  deploy:
+    needs: publish
+    # Skip pre-releases (v1.2.3-rc.1); `latest` is only moved for stable tags.
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Trigger Portainer redeploy
+        env:
+          PORTAINER_WEBHOOK_URL: ${{ secrets.PORTAINER_WEBHOOK_URL }}
+        run: curl --fail --silent --show-error --retry 3 --max-time 60 -X POST "$PORTAINER_WEBHOOK_URL"
