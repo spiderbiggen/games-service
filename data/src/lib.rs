@@ -370,16 +370,13 @@ pub async fn search(pool: &PgPool, name: &str, limit: u32) -> Result<Vec<SearchR
         game_count: Option<i64>,
     }
 
-    // The tiers are those of the popularity sort of `list_games_query`. The values are
-    // bound as $1 (the escaped pattern), $2 (the name as typed), $3 (the erotic theme)
-    // and $4 (the limit).
     let hits = sqlx::query_file_as!(
         Hit,
         "src/search.sql",
-        format!("%{}%", escape_like(name)),
-        name,
-        EROTIC_THEME_ID,
-        i64::from(limit)
+        format!("%{}%", escape_like(name)), // $1: pattern
+        name,                               // $2: name as typed
+        EROTIC_THEME_ID,                    // $3: erotic_theme
+        i64::from(limit)                    // $4: max_results
     )
     .fetch_all(pool)
     .await?;
@@ -389,23 +386,16 @@ pub async fn search(pool: &PgPool, name: &str, limit: u32) -> Result<Vec<SearchR
         .filter(|hit| hit.kind == "game")
         .map(|hit| hit.id)
         .collect();
-    let mut games: std::collections::HashMap<i32, Game> = sqlx::query_as!(
-        GameRow,
-        "SELECT id, kind, slug, name, summary, cover_image_id, genre_ids, platform_ids,
-                game_mode_ids, theme_ids, first_release_date, total_rating, total_rating_count,
-                created_at, updated_at
-         FROM games
-         WHERE id = ANY($1)",
-        &game_ids
-    )
-    .fetch_all(pool)
-    .await?
-    .into_iter()
-    .filter_map(|row| {
-        let id = row.id;
-        Game::try_from(row).ok().map(|game| (id, game))
-    })
-    .collect();
+    let mut games: std::collections::HashMap<i32, Game> =
+        sqlx::query_file_as!(GameRow, "src/games_by_ids.sql", &game_ids)
+            .fetch_all(pool)
+            .await?
+            .into_iter()
+            .filter_map(|row| {
+                let id = row.id;
+                Game::try_from(row).ok().map(|game| (id, game))
+            })
+            .collect();
 
     // A game deleted between the two statements is simply missing.
     Ok(hits
