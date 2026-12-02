@@ -32,7 +32,12 @@ async fn main() {
         .and(Condition::lt(GameFields::first_release_date, end))
         .and(Condition::any_of(
             GameFields::game_type,
-            [0, 4, 8, 9].map(GameTypeId),
+            [
+                GameTypeId::MAIN_GAME,
+                GameTypeId::STANDALONE_EXPANSION,
+                GameTypeId::REMAKE,
+                GameTypeId::REMASTER,
+            ],
         ))
         .and(Condition::is_null(GameFields::version_parent));
     let builder = QueryBuilder::new()
