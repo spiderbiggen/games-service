@@ -88,6 +88,8 @@ mod tests {
         let game = game_from_igdb(igdb_game(json!({
             "game_modes": [2],
             "themes": [42],
+            "genres": [12],
+            "platforms": [6],
             "summary": "A summary",
             "total_rating": 80.5,
             "total_rating_count": 12,
@@ -134,9 +136,10 @@ mod tests {
             "cover_image_id",
             "total_rating",
             "total_rating_count",
+            "genre_ids",
+            "platform_ids",
         ] {
             assert!(!object.contains_key(key), "{key} should be left out");
         }
-        assert!(object["genre_ids"].is_array(), "empty lists are kept");
     }
 }

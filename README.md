@@ -72,7 +72,7 @@ The games are returned in a `games` array. `GET /games/{id}` returns a single ga
 }
 ```
 
-`summary`, `total_rating` and `total_rating_count` are left out when there is no value. `cover_image_id` is not filled in yet, so it is always left out. `created_at` and `updated_at` are IGDB's timestamps. Genre and platform names are stored, but no endpoint serves them yet.
+`summary`, `total_rating` and `total_rating_count` are left out when there is no value, and so are `genre_ids` and `platform_ids` when the list is empty. `cover_image_id` is not filled in yet, so it is always left out. `created_at` and `updated_at` are IGDB's timestamps. Genre and platform names are stored, but no endpoint serves them yet.
 
 ### Webhook
 
