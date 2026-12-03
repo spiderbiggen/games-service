@@ -1,7 +1,7 @@
 #![allow(clippy::cast_possible_wrap, clippy::cast_sign_loss)]
 
 use chrono::{DateTime, Utc};
-use domain::{Game, GameId, GamePopularity, GameType, GameTypeId, Genre, Platform};
+use domain::{Collection, Game, GameId, GamePopularity, GameType, GameTypeId, Genre, Platform};
 pub use sqlx::PgPool;
 use sqlx::postgres::PgQueryResult;
 pub use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -282,6 +282,60 @@ pub async fn replace_popularity(pool: &PgPool, popularity: &[GamePopularity]) ->
          SELECT * FROM UNNEST($1::INTEGER[], $2::DOUBLE PRECISION[])",
         &game_ids,
         &values
+    )
+    .execute(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// collections
+// ---------------------------------------------------------------------------
+
+/// Returns how many collections are stored.
+pub async fn count_collections(pool: &PgPool) -> Result<u64> {
+    let count = sqlx::query_scalar!(r#"SELECT COUNT(*) AS "count!" FROM collections"#)
+        .fetch_one(pool)
+        .await?;
+    Ok(count as u64)
+}
+
+/// Replaces all collections and their games in one transaction, so readers see
+/// either the old or the new set, and a failure keeps the old one.
+///
+/// Each collection may only occur once, and so may each game in a collection.
+pub async fn replace_collections(pool: &PgPool, collections: &[Collection]) -> Result<()> {
+    let ids: Vec<i32> = collections.iter().map(|c| c.id.0 as i32).collect();
+    let names: Vec<&str> = collections.iter().map(|c| c.name.as_str()).collect();
+    let slugs: Vec<&str> = collections.iter().map(|c| c.slug.as_str()).collect();
+    let (member_collection_ids, member_game_ids): (Vec<i32>, Vec<i32>) = collections
+        .iter()
+        .flat_map(|c| {
+            c.game_ids
+                .iter()
+                .map(|game_id| (c.id.0 as i32, game_id.0.get() as i32))
+        })
+        .unzip();
+
+    let mut transaction = pool.begin().await?;
+    sqlx::query!("DELETE FROM collections")
+        .execute(&mut *transaction)
+        .await?;
+    sqlx::query!(
+        "INSERT INTO collections (id, name, slug)
+         SELECT * FROM UNNEST($1::INTEGER[], $2::TEXT[], $3::TEXT[])",
+        &ids,
+        &names as &[&str],
+        &slugs as &[&str]
+    )
+    .execute(&mut *transaction)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO collection_games (collection_id, game_id)
+         SELECT * FROM UNNEST($1::INTEGER[], $2::INTEGER[])",
+        &member_collection_ids,
+        &member_game_ids
     )
     .execute(&mut *transaction)
     .await?;

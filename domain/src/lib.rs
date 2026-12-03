@@ -14,6 +14,20 @@ pub struct GenreId(pub u32);
 #[derive(Debug, Copy, Clone, Serialize, Deserialize)]
 pub struct PlatformId(pub u32);
 
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CollectionId(pub u32);
+
+/// A series of games, such as the main Pokémon games.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Collection {
+    pub id: CollectionId,
+    pub name: String,
+    pub slug: String,
+    /// The games in the collection, including ones that are not stored.
+    #[serde(skip_serializing)]
+    pub game_ids: Vec<GameId>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GameType {
     pub id: GameTypeId,

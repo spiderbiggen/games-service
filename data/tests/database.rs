@@ -6,7 +6,7 @@
 
 use chrono::{DateTime, Utc};
 use data::{ListGamesQuery, PgPool, PgPoolOptions, SortField, SortOrder};
-use domain::{Game, GameId, GamePopularity, GameTypeId};
+use domain::{Collection, CollectionId, Game, GameId, GamePopularity, GameTypeId};
 use std::num::NonZeroU32;
 
 fn timestamp(seconds: i64) -> DateTime<Utc> {
@@ -370,6 +370,77 @@ async fn failed_popularity_replacement_keeps_the_old_values(pool: PgPool) {
 
     assert!(result.is_err());
     assert_eq!(stored_popularity(&pool).await, [(1, 0.5)]);
+}
+
+fn collection(id: u32, name: &str, game_ids: &[u32]) -> Collection {
+    Collection {
+        id: CollectionId(id),
+        name: name.to_owned(),
+        slug: name.to_lowercase(),
+        game_ids: game_ids
+            .iter()
+            .map(|&id| GameId(NonZeroU32::new(id).unwrap()))
+            .collect(),
+    }
+}
+
+async fn stored_collections(pool: &PgPool) -> (Vec<(i32, String)>, Vec<(i32, i32)>) {
+    let collections = sqlx::query_as("SELECT id, name FROM collections ORDER BY id")
+        .fetch_all(pool)
+        .await
+        .unwrap();
+    let members = sqlx::query_as(
+        "SELECT collection_id, game_id FROM collection_games ORDER BY collection_id, game_id",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    (collections, members)
+}
+
+#[sqlx::test]
+#[ignore = "needs PostgreSQL"]
+async fn collections_are_replaced_as_a_whole(pool: PgPool) {
+    data::replace_collections(
+        &pool,
+        &[collection(1, "Old", &[1, 2]), collection(2, "Gone", &[3])],
+    )
+    .await
+    .unwrap();
+
+    data::replace_collections(
+        &pool,
+        &[
+            collection(2, "Pokémon", &[9, 3]),
+            collection(5, "Empty", &[]),
+        ],
+    )
+    .await
+    .unwrap();
+
+    let (collections, members) = stored_collections(&pool).await;
+    assert_eq!(
+        collections,
+        [(2, "Pokémon".to_owned()), (5, "Empty".to_owned())]
+    );
+    assert_eq!(members, [(2, 3), (2, 9)]);
+    assert_eq!(data::count_collections(&pool).await.unwrap(), 2);
+}
+
+#[sqlx::test]
+#[ignore = "needs PostgreSQL"]
+async fn failed_collection_replacement_keeps_the_old_collections(pool: PgPool) {
+    data::replace_collections(&pool, &[collection(1, "Old", &[1])])
+        .await
+        .unwrap();
+
+    // The repeated game breaks the primary key after the old rows were deleted.
+    let result = data::replace_collections(&pool, &[collection(2, "New", &[4, 4])]).await;
+
+    assert!(result.is_err());
+    let (collections, members) = stored_collections(&pool).await;
+    assert_eq!(collections, [(1, "Old".to_owned())]);
+    assert_eq!(members, [(1, 1)]);
 }
 
 async fn set_popularity(pool: &PgPool, values: &[(u32, f64)]) {
