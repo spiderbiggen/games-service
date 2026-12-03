@@ -1,0 +1,60 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- The collection with the id $1 and the number of its listed games, for\n-- `data::get_collection`. $2 is the theme id of games that are never listed.\nSELECT c.id, c.name, c.slug, COUNT(*) AS \"game_count!\"\nFROM collections c\nJOIN collection_games cg ON cg.collection_id = c.id\nJOIN games g ON g.id = cg.game_id AND NOT ($2 = ANY(g.theme_ids))\nWHERE c.id = $1\nGROUP BY c.id\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "slug",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "slug"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "game_count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "bf779246d05da85bd5720b260d68c1ff09c86ce1330e4675aaf3d6494144d229"
+}

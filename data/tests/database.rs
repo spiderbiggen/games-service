@@ -256,11 +256,29 @@ async fn filters_apply_alone_and_together(pool: PgPool) {
     };
     assert_eq!(list_ids(&pool, platform).await, [4, 3, 2, 1]);
 
+    // Game 99 is not stored.
+    data::replace_collections(
+        &pool,
+        &[
+            collection(7, "Portal", &[1, 2, 4, 99]),
+            collection(8, "Other", &[3]),
+        ],
+    )
+    .await
+    .unwrap();
+    let in_collection = |collection_id| ListGamesQuery {
+        collection_id: Some(collection_id),
+        ..first_page()
+    };
+    assert_eq!(list_ids(&pool, in_collection(7)).await, [4, 2, 1]);
+    assert_eq!(list_ids(&pool, in_collection(9)).await, [] as [u32; 0]);
+
     let all = ListGamesQuery {
         kind: Some(8),
         name: Some("port".to_owned()),
         genre_id: Some(4),
         platform_id: Some(6),
+        collection_id: Some(7),
         ..first_page()
     };
     assert_eq!(list_ids(&pool, all).await, [1]);
@@ -280,7 +298,11 @@ async fn every_sort_runs_with_no_filters_and_with_all_of_them(pool: PgPool) {
         }],
     )
     .await;
+    data::replace_collections(&pool, &[collection(7, "Portal", &[1])])
+        .await
+        .unwrap();
     let all_filters = ListGamesQuery {
+        collection_id: Some(7),
         kind: Some(0),
         name: Some("port".to_owned()),
         multiplayer: Some(true),
@@ -549,6 +571,64 @@ async fn search_matches_the_name_literally(pool: PgPool) {
         search_summary(&pool, "100%", 10).await,
         ["collection 1 (1 games)", "game 1"]
     );
+}
+
+#[sqlx::test]
+#[ignore = "needs PostgreSQL"]
+async fn collection_counts_the_games_its_list_returns(pool: PgPool) {
+    let erotic = Game {
+        theme_ids: vec![42],
+        ..game(1, "Hidden")
+    };
+    insert(&pool, &[erotic, game(2, "Second"), game(3, "Third")]).await;
+    data::replace_collections(&pool, &[collection(4, "Series", &[1, 2, 3, 99])])
+        .await
+        .unwrap();
+
+    let found = data::get_collection(&pool, 4).await.unwrap().unwrap();
+    let listed = list_ids(
+        &pool,
+        ListGamesQuery {
+            collection_id: Some(4),
+            ..first_page()
+        },
+    )
+    .await;
+
+    assert_eq!(found.id, CollectionId(4));
+    assert_eq!(
+        (found.name.as_str(), found.slug.as_str()),
+        ("Series", "series")
+    );
+    assert_eq!(listed, [3, 2]);
+    assert_eq!(found.game_count as usize, listed.len());
+}
+
+#[sqlx::test]
+#[ignore = "needs PostgreSQL"]
+async fn collection_without_a_listed_game_is_not_found(pool: PgPool) {
+    let erotic = Game {
+        theme_ids: vec![42],
+        ..game(1, "Hidden")
+    };
+    insert(&pool, &[erotic]).await;
+    data::replace_collections(
+        &pool,
+        &[
+            collection(1, "Hidden", &[1]),
+            collection(2, "Not Stored", &[50]),
+            collection(3, "Empty", &[]),
+        ],
+    )
+    .await
+    .unwrap();
+
+    for id in [1, 2, 3, 4, u32::MAX] {
+        assert!(
+            data::get_collection(&pool, id).await.unwrap().is_none(),
+            "{id}"
+        );
+    }
 }
 
 async fn set_popularity(pool: &PgPool, values: &[(u32, f64)]) {

@@ -102,6 +102,7 @@ fn get_app_state(config: Config) -> anyhow::Result<AppState> {
 fn get_router() -> Router<Arc<AppState>> {
     let (sensitive_request_layer, sensitive_response_layer) = sensitive_headers_layers();
     let api = Router::new()
+        .merge(routes::collections::router())
         .merge(routes::games::router())
         .merge(routes::search::router())
         .merge(routes::webhook::router());
@@ -179,7 +180,11 @@ mod tests {
 
     #[tokio::test]
     async fn endpoints_are_served_under_the_api_prefix() {
-        for uri in ["/api/v1/search?name=%20", "/api/v1/games?sort_by=unknown"] {
+        for uri in [
+            "/api/v1/search?name=%20",
+            "/api/v1/games?sort_by=unknown",
+            "/api/v1/collections/abc",
+        ] {
             assert_eq!(
                 status(get_request(uri)).await,
                 StatusCode::BAD_REQUEST,
