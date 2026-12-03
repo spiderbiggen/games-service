@@ -3,10 +3,12 @@
 pub mod config;
 mod convert;
 pub mod errors;
+mod jobs;
 mod retry;
 mod routes;
 pub mod state;
-mod sync;
+
+pub use jobs::sync::spawn_sync;
 
 use crate::state::AppState;
 use axum::Router;
@@ -15,7 +17,6 @@ use axum::response::NoContent;
 use axum::routing::{get, post};
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
-use std::time::Duration;
 use tokio::net::TcpListener;
 use tower::ServiceBuilder;
 use tower_http::ServiceBuilderExt;
@@ -29,21 +30,6 @@ use tower_http::trace::{DefaultMakeSpan, DefaultOnResponse, HttpMakeClassifier, 
 use tracing::Level;
 
 static SOCKET: &SocketAddr = &SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), 8000);
-
-/// Syncs from IGDB in the background: now, and again `interval` after each run.
-pub fn spawn_sync(state: &AppState, interval: Duration) {
-    let (igdb, pool) = (state.igdb.clone(), state.pool.clone());
-    tracing::info!("starting initial sync");
-    tokio::spawn(async move {
-        loop {
-            match sync::run_sync(&igdb, &pool).await {
-                Ok(..) => tracing::info!("sync completed successfully"),
-                Err(e) => tracing::error!("sync failed: {e}"),
-            }
-            tokio::time::sleep(interval).await;
-        }
-    });
-}
 
 /// Serves the API until the process ends.
 ///

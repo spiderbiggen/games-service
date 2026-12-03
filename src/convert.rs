@@ -1,4 +1,4 @@
-use domain::{Game, GameId, GameType, GameTypeId};
+use domain::{Game, GameId, GameType, GameTypeId, Genre, GenreId, Platform, PlatformId};
 use igdb::models;
 
 /// Converts an IGDB [`igdb::models::GameType`] into a [`domain::GameType`].
@@ -42,6 +42,22 @@ pub fn game_from_igdb(src: models::Game) -> Option<Game> {
         total_rating_count: src.total_rating_count,
         created_at,
         updated_at,
+    })
+}
+
+/// Converts an IGDB genre. Returns `None` if the `name` field is missing.
+pub fn genre_from_igdb(src: models::Genre) -> Option<Genre> {
+    Some(Genre {
+        id: GenreId(src.id.0),
+        name: src.name?.into(),
+    })
+}
+
+/// Converts an IGDB platform. Returns `None` if the `name` field is missing.
+pub fn platform_from_igdb(src: models::Platform) -> Option<Platform> {
+    Some(Platform {
+        id: PlatformId(src.id.0),
+        name: src.name?.into(),
     })
 }
 

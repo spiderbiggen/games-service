@@ -53,7 +53,7 @@ pub async fn games(
     match query.method {
         WebhookMethod::Create | WebhookMethod::Update => {
             tokio::spawn(async move {
-                if let Err(e) = crate::sync::sync_single_game(&igdb, &pool, id).await {
+                if let Err(e) = crate::jobs::games::sync_single_game(&igdb, &pool, id).await {
                     tracing::error!("webhook sync failed for game {id}: {e}");
                 }
             });
