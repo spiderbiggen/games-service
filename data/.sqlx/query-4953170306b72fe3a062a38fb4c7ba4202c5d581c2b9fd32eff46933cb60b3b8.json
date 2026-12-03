@@ -1,0 +1,54 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- Ranks games and collections whose name contains the search text, for `data::search`.\n--\n-- sqlx can only pass arguments by position:\n--   $1  the LIKE pattern: the escaped name between % signs\n--   $2  the name as typed, for the exact and prefix tiers\n--   $3  the theme id of games that are never listed\n--   $4  the most results to return\n--\n-- The tier is repeated so that parallel workers can compute it for games. Computed\n-- once, around the UNION, it made a common word about 60% slower.\nSELECT kind AS \"kind!\", id AS \"id!\", name AS \"name!\", slug AS \"slug!\", game_count FROM (\n    SELECT 'game' AS kind, g.id, g.name, g.slug, NULL::BIGINT AS game_count,\n           CASE WHEN lower(immutable_unaccent(g.name)) = lower(immutable_unaccent($2)) THEN 0\n                WHEN p.popularity IS NOT NULL THEN 1\n                WHEN starts_with(lower(immutable_unaccent(g.name)),\n                                 lower(immutable_unaccent($2))) THEN 2\n                ELSE 3 END AS tier,\n           p.popularity AS score, g.total_rating_count AS rating_count\n    FROM games g\n    LEFT JOIN game_popularity p ON p.game_id = g.id\n    WHERE NOT ($3 = ANY(g.theme_ids))\n      AND immutable_unaccent(g.name) ILIKE immutable_unaccent($1) ESCAPE '\\'\n    UNION ALL\n    SELECT 'collection', c.id, c.name, c.slug, s.game_count,\n           CASE WHEN lower(immutable_unaccent(c.name)) = lower(immutable_unaccent($2)) THEN 0\n                WHEN s.score IS NOT NULL THEN 1\n                WHEN starts_with(lower(immutable_unaccent(c.name)),\n                                 lower(immutable_unaccent($2))) THEN 2\n                ELSE 3 END,\n           s.score, NULL\n    FROM collections c\n    CROSS JOIN LATERAL (\n        SELECT COUNT(*) AS game_count, SUM(p.popularity) AS score\n        FROM collection_games cg\n        JOIN games cgg ON cgg.id = cg.game_id AND NOT ($3 = ANY(cgg.theme_ids))\n        LEFT JOIN game_popularity p ON p.game_id = cg.game_id\n        WHERE cg.collection_id = c.id\n    ) s\n    WHERE s.game_count > 0\n      AND immutable_unaccent(c.name) ILIKE immutable_unaccent($1) ESCAPE '\\'\n) hit\nORDER BY tier, score DESC NULLS LAST, rating_count DESC NULLS LAST, kind, id\nLIMIT $4\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "id!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "slug!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "game_count",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int4",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "4953170306b72fe3a062a38fb4c7ba4202c5d581c2b9fd32eff46933cb60b3b8"
+}

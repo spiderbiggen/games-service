@@ -9,6 +9,7 @@ pub use sqlx::PgPool;
 use sqlx::postgres::PgQueryResult;
 pub use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{Postgres, QueryBuilder};
+use std::collections::HashMap;
 use std::num::NonZeroU32;
 
 #[derive(Debug, thiserror::Error)]
@@ -357,19 +358,43 @@ pub async fn replace_collections(pool: &PgPool, collections: &[Collection]) -> R
 ///
 /// Collections without a listed game are left out.
 ///
-/// Unlike [`list_games`], the statement is prepared and may get a generic plan:
-/// measured on 228,000 games, that was as fast as a plan for the name, even for
-/// one and two character names.
+/// The ranking is planned for each name, as in [`list_games`]: on 228,000 games a
+/// generic plan took about twice as long for one and two character names.
 pub async fn search(pool: &PgPool, name: &str, limit: u32) -> Result<Vec<SearchResult>> {
     /// A ranked hit. `game_count` is only set for collections.
     struct Hit {
         kind: String,
         id: i32,
-        collection_name: Option<String>,
-        collection_slug: Option<String>,
+        name: String,
+        slug: String,
         game_count: Option<i64>,
     }
 
+    impl Hit {
+        /// `None` for a game that isn't in `games`.
+        fn into_result(self, games: &mut HashMap<i32, Game>) -> Option<SearchResult> {
+            if self.kind == "game" {
+                return games
+                    .remove(&self.id)
+                    .map(|game| SearchResult::Game(Box::new(game)));
+            }
+            Some(SearchResult::Collection(CollectionSummary {
+                id: CollectionId(self.id as u32),
+                name: self.name,
+                slug: self.slug,
+                game_count: self
+                    .game_count
+                    .map_or(0, |n| u32::try_from(n).unwrap_or(u32::MAX)),
+            }))
+        }
+    }
+
+    // The macro's query can't opt out of preparing, so the setting is made for one
+    // transaction instead.
+    let mut transaction = pool.begin().await?;
+    sqlx::query!("SET LOCAL plan_cache_mode = force_custom_plan")
+        .execute(&mut *transaction)
+        .await?;
     let hits = sqlx::query_file_as!(
         Hit,
         "src/search.sql",
@@ -378,15 +403,16 @@ pub async fn search(pool: &PgPool, name: &str, limit: u32) -> Result<Vec<SearchR
         EROTIC_THEME_ID,                    // $3: theme of games that are never listed
         i64::from(limit)                    // $4: most results to return
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     let game_ids: Vec<i32> = hits
         .iter()
         .filter(|hit| hit.kind == "game")
         .map(|hit| hit.id)
         .collect();
-    let mut games: std::collections::HashMap<i32, Game> =
+    let mut games: HashMap<i32, Game> =
         sqlx::query_file_as!(GameRow, "src/games_by_ids.sql", &game_ids)
             .fetch_all(pool)
             .await?
@@ -400,19 +426,7 @@ pub async fn search(pool: &PgPool, name: &str, limit: u32) -> Result<Vec<SearchR
     // A game deleted between the two statements is simply missing.
     Ok(hits
         .into_iter()
-        .filter_map(|hit| match hit.kind.as_str() {
-            "game" => games
-                .remove(&hit.id)
-                .map(|game| SearchResult::Game(Box::new(game))),
-            _ => Some(SearchResult::Collection(CollectionSummary {
-                id: CollectionId(hit.id as u32),
-                name: hit.collection_name?,
-                slug: hit.collection_slug?,
-                game_count: hit
-                    .game_count
-                    .map_or(0, |n| u32::try_from(n).unwrap_or(u32::MAX)),
-            })),
-        })
+        .filter_map(|hit| hit.into_result(&mut games))
         .collect())
 }
 

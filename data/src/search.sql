@@ -5,9 +5,11 @@
 --   $2  the name as typed, for the exact and prefix tiers
 --   $3  the theme id of games that are never listed
 --   $4  the most results to return
-SELECT kind AS "kind!", id AS "id!", collection_name, collection_slug, game_count FROM (
-    SELECT 'game' AS kind, g.id, NULL::TEXT AS collection_name,
-           NULL::TEXT AS collection_slug, NULL::BIGINT AS game_count,
+--
+-- The tier is repeated so that parallel workers can compute it for games. Computed
+-- once, around the UNION, it made a common word about 60% slower.
+SELECT kind AS "kind!", id AS "id!", name AS "name!", slug AS "slug!", game_count FROM (
+    SELECT 'game' AS kind, g.id, g.name, g.slug, NULL::BIGINT AS game_count,
            CASE WHEN lower(immutable_unaccent(g.name)) = lower(immutable_unaccent($2)) THEN 0
                 WHEN p.popularity IS NOT NULL THEN 1
                 WHEN starts_with(lower(immutable_unaccent(g.name)),
