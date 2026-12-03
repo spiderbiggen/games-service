@@ -1,15 +1,9 @@
-use crate::AppState;
+use crate::errors::Error;
+use axum::Json;
 use axum::extract::{Query, State};
-use axum::http::StatusCode;
-use axum::response::IntoResponse;
-use axum::routing::get;
-use axum::{Json, Router};
-use serde::Deserialize;
-use std::sync::Arc;
-
-pub fn router() -> Router<Arc<AppState>> {
-    Router::new().route("/search", get(search))
-}
+use data::PgPool;
+use domain::SearchResult;
+use serde::{Deserialize, Serialize};
 
 fn default_limit() -> u32 {
     10
@@ -24,7 +18,12 @@ pub struct SearchParams {
     limit: u32,
 }
 
-/// `GET /api/v1/search`
+#[derive(Debug, Serialize)]
+pub struct SearchResults {
+    results: Vec<SearchResult>,
+}
+
+/// `GET /v1/search`
 ///
 /// Searches games and collections (series) by name in one ranked list, so that a
 /// search box needs a single request.
@@ -35,20 +34,15 @@ pub struct SearchParams {
 ///
 /// Each result has a `type`, `game` or `collection`. Games with the erotic theme are
 /// never listed, and neither are collections without a listed game.
-async fn search(
-    State(state): State<Arc<AppState>>,
+pub async fn by_name(
+    State(pool): State<PgPool>,
     Query(params): Query<SearchParams>,
-) -> impl IntoResponse {
+) -> Result<Json<SearchResults>, Error> {
     if params.name.trim().is_empty() {
-        return StatusCode::BAD_REQUEST.into_response();
+        return Err(Error::BadRequest);
     }
-    match data::search::by_name(&state.pool, &params.name, params.limit.min(MAX_LIMIT)).await {
-        Ok(results) => Json(serde_json::json!({ "results": results })).into_response(),
-        Err(e) => {
-            tracing::error!("search failed: {e}");
-            StatusCode::INTERNAL_SERVER_ERROR.into_response()
-        }
-    }
+    let results = data::search::by_name(&pool, &params.name, params.limit.min(MAX_LIMIT)).await?;
+    Ok(Json(SearchResults { results }))
 }
 
 #[cfg(test)]
