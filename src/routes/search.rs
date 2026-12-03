@@ -42,7 +42,7 @@ async fn search(
     if params.name.trim().is_empty() {
         return StatusCode::BAD_REQUEST.into_response();
     }
-    match data::search(&state.pool, &params.name, params.limit.min(MAX_LIMIT)).await {
+    match data::search::by_name(&state.pool, &params.name, params.limit.min(MAX_LIMIT)).await {
         Ok(results) => Json(serde_json::json!({ "results": results })).into_response(),
         Err(e) => {
             tracing::error!("search failed: {e}");

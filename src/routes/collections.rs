@@ -19,7 +19,7 @@ async fn get_collection(
     State(state): State<Arc<AppState>>,
     Path(id): Path<u32>,
 ) -> impl IntoResponse {
-    match data::get_collection(&state.pool, id).await {
+    match data::collections::by_id(&state.pool, id).await {
         Ok(Some(collection)) => Json(collection).into_response(),
         Ok(None) => StatusCode::NOT_FOUND.into_response(),
         Err(e) => {

@@ -4,7 +4,7 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::{Json, Router};
-use data::{ListGamesQuery, SortField, SortOrder};
+use data::games::{ListQuery, SortField, SortOrder};
 use serde::Deserialize;
 use std::sync::Arc;
 
@@ -55,7 +55,7 @@ pub struct ListGamesParams {
     order: Option<OrderParam>,
 }
 
-impl From<ListGamesParams> for ListGamesQuery {
+impl From<ListGamesParams> for ListQuery {
     fn from(params: ListGamesParams) -> Self {
         let sort_by = match params.sort_by {
             Some(SortByParam::TotalRating) => SortField::TotalRating,
@@ -67,7 +67,7 @@ impl From<ListGamesParams> for ListGamesQuery {
             Some(OrderParam::Desc) | None => SortOrder::Desc,
         };
 
-        ListGamesQuery {
+        ListQuery {
             limit: params.limit.min(MAX_LIMIT),
             offset: params.offset,
             kind: params.kind,
@@ -106,7 +106,7 @@ async fn list_games(
     State(state): State<Arc<AppState>>,
     Query(params): Query<ListGamesParams>,
 ) -> impl IntoResponse {
-    match data::list_games(&state.pool, params.into()).await {
+    match data::games::list(&state.pool, params.into()).await {
         Ok(games) => Json(serde_json::json!({ "games": games })).into_response(),
         Err(e) => {
             tracing::error!("list_games failed: {e}");
@@ -117,7 +117,7 @@ async fn list_games(
 
 /// `GET /api/v1/games/{id}`
 async fn get_game(State(state): State<Arc<AppState>>, Path(id): Path<u32>) -> impl IntoResponse {
-    match data::get_game(&state.pool, id).await {
+    match data::games::by_id(&state.pool, id).await {
         Ok(Some(game)) => Json(game).into_response(),
         Ok(None) => StatusCode::NOT_FOUND.into_response(),
         Err(e) => {
@@ -132,7 +132,7 @@ mod tests {
     use super::*;
     use axum::http::Uri;
 
-    fn parse(query: &str) -> Option<ListGamesQuery> {
+    fn parse(query: &str) -> Option<ListQuery> {
         let uri: Uri = format!("/games?{query}").parse().unwrap();
         Query::<ListGamesParams>::try_from_uri(&uri)
             .ok()

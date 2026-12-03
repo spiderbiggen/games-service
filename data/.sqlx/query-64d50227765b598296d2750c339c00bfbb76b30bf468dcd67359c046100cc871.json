@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO collections (id, name, slug)\nSELECT * FROM UNNEST($1::INTEGER[], $2::TEXT[], $3::TEXT[])\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4Array",
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "64d50227765b598296d2750c339c00bfbb76b30bf468dcd67359c046100cc871"
+}

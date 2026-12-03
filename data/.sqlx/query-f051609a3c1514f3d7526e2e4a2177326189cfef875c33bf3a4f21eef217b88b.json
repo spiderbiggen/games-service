@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO game_popularity (game_id, popularity)\nSELECT * FROM UNNEST($1::INTEGER[], $2::DOUBLE PRECISION[])\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4Array",
+        "Float8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f051609a3c1514f3d7526e2e4a2177326189cfef875c33bf3a4f21eef217b88b"
+}
