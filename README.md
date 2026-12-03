@@ -10,6 +10,7 @@ Every endpoint is versioned under `/api/v1`.
 |------------------------------------------------------------------|--------------------------------------|
 | `GET /api/v1/games`                                              | List games, with filters and sorting |
 | `GET /api/v1/games/{id}`                                         | One game by IGDB id, or `404`        |
+| `GET /api/v1/collections/{id}`                                   | One collection (series) by IGDB id, or `404`|
 | `GET /api/v1/search`                                             | Search games and collections by name |
 | `POST /api/v1/webhooks/igdb/games?method=create\|update\|delete` | IGDB webhook for games               |
 
@@ -26,6 +27,7 @@ Every endpoint is versioned under `/api/v1`.
 | `multiplayer` |                      | `true` or `false`, see [Filtering](#filtering)          |
 | `genre_id`    |                      | IGDB genre id                                           |
 | `platform_id` |                      | IGDB platform id                                        |
+| `collection_id`|                      | Only the games of this [collection](#collections)       |
 | `sort_by`     | `first_release_date` | `first_release_date`, `total_rating` or `popularity`    |
 | `order`       | `desc`               | `asc` or `desc`; only applies to `first_release_date`   |
 
@@ -93,6 +95,18 @@ The games are returned in a `games` array. `GET /api/v1/games/{id}` returns a si
 A `game` has the fields of `GET /api/v1/games`. A `collection` has its `id`, `name`, `slug` and `game_count`, the number of its games that are stored and listed. Collections without such a game are not returned, and games with the erotic theme count for nothing.
 
 The order is the one of [sorting by popularity](#sorting-by-popularity) with a `name`, for games and collections alike: names that equal `name` first, then results with a score, then prefix matches, then the rest. A game's score is its popularity. A collection's score is the summed popularity of its listed games, which puts a series above its own games. On equal rank a collection comes before a game.
+
+### Collections
+
+A collection is a series of games. `GET /api/v1/collections/{id}` returns it with `game_count`, the number of its games that are stored and listed:
+
+```json
+{ "id": 314, "name": "Pokémon", "slug": "pokemon", "game_count": 86 }
+```
+
+Its games come from `GET /api/v1/games?collection_id=314`, which takes the other filters, sorting and paging too. For example, `GET /api/v1/games?collection_id=314&sort_by=popularity` lists the series most popular first.
+
+A collection without a listed game gives `404`. As a filter, an unknown `collection_id` just matches no games.
 
 ### Webhook
 

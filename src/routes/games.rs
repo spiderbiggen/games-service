@@ -50,6 +50,7 @@ pub struct ListGamesParams {
     multiplayer: Option<bool>,
     genre_id: Option<u32>,
     platform_id: Option<u32>,
+    collection_id: Option<u32>,
     sort_by: Option<SortByParam>,
     order: Option<OrderParam>,
 }
@@ -74,6 +75,7 @@ impl From<ListGamesParams> for ListGamesQuery {
             multiplayer: params.multiplayer,
             genre_id: params.genre_id,
             platform_id: params.platform_id,
+            collection_id: params.collection_id,
             sort_by,
             sort_order,
         }
@@ -91,6 +93,7 @@ impl From<ListGamesParams> for ListGamesQuery {
 /// - `offset` (default 0)
 /// - `kind` — filter by game type ID (0=Main, 1=DLC, 4=Standalone Expansion, 8=Remake, 9=Remaster)
 /// - `name` — case-insensitive substring search on game name, matched literally
+/// - `collection_id` — only the games of this collection (series)
 /// - `multiplayer` — `true` for multiplayer games only, `false` for all other games
 /// - `sort_by` — `first_release_date` (default), `total_rating` or `popularity`
 /// - `order` — `desc` (default) or `asc`; only applies to `first_release_date`
@@ -186,6 +189,13 @@ mod tests {
         let search = parse("name=100%25_a&sort_by=popularity&limit=25").unwrap();
         assert_eq!(search.name.as_deref(), Some("100%_a"));
         assert_eq!(search.sort_by, SortField::Popularity);
+    }
+
+    #[test]
+    fn collection_is_an_optional_filter() {
+        assert_eq!(parse("").unwrap().collection_id, None);
+        assert_eq!(parse("collection_id=314").unwrap().collection_id, Some(314));
+        assert!(parse("collection_id=pokemon").is_none());
     }
 
     #[test]

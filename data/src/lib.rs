@@ -347,6 +347,20 @@ pub async fn replace_collections(pool: &PgPool, collections: &[Collection]) -> R
     Ok(())
 }
 
+/// The collection with this id, or `None` if it doesn't exist or none of its games
+/// is listed by [`list_games`].
+pub async fn get_collection(pool: &PgPool, id: u32) -> Result<Option<CollectionSummary>> {
+    let row = sqlx::query_file!("src/collection.sql", id as i32, EROTIC_THEME_ID)
+        .fetch_optional(pool)
+        .await?;
+    Ok(row.map(|row| CollectionSummary {
+        id: CollectionId(row.id as u32),
+        name: row.name,
+        slug: row.slug,
+        game_count: u32::try_from(row.game_count).unwrap_or(u32::MAX),
+    }))
+}
+
 /// Ranks the games and the collections whose name contains `name`, so that one
 /// request can serve a search box. A collection scores the summed popularity of its
 /// stored games that [`list_games`] lists, so a series ranks above its games.
@@ -504,6 +518,8 @@ pub struct ListGamesQuery {
     pub multiplayer: Option<bool>,
     pub genre_id: Option<u32>,
     pub platform_id: Option<u32>,
+    /// Keeps the games of this collection.
+    pub collection_id: Option<u32>,
     pub sort_by: SortField,
     pub sort_order: SortOrder,
 }
@@ -576,6 +592,11 @@ fn list_games_query(query: &ListGamesQuery) -> QueryBuilder<Postgres> {
         sql.push(" AND ")
             .push_bind(platform_id as i32)
             .push(" = ANY(g.platform_ids)");
+    }
+    if let Some(collection_id) = query.collection_id {
+        sql.push(" AND g.id IN (SELECT game_id FROM collection_games WHERE collection_id = ")
+            .push_bind(collection_id as i32)
+            .push(")");
     }
     if let Some(multiplayer) = query.multiplayer {
         sql.push(" AND (g.game_mode_ids && ")
