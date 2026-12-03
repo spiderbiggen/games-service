@@ -358,10 +358,13 @@ pub async fn replace_collections(pool: &PgPool, collections: &[Collection]) -> R
 ///
 /// Collections without a listed game are left out.
 ///
-/// The ranking is planned for each name, as in [`list_games`]: on 228,000 games a
-/// generic plan took about twice as long for one and two character names.
+/// The ranking is not prepared, so that it is planned for each name, as in
+/// [`list_games`]: on 228,000 games a generic plan took about twice as long for one
+/// and two character names. sqlx's macros always prepare, so it isn't checked at
+/// compile time.
 pub async fn search(pool: &PgPool, name: &str, limit: u32) -> Result<Vec<SearchResult>> {
     /// A ranked hit. `game_count` is only set for collections.
+    #[derive(sqlx::FromRow)]
     struct Hit {
         kind: String,
         id: i32,
@@ -389,23 +392,14 @@ pub async fn search(pool: &PgPool, name: &str, limit: u32) -> Result<Vec<SearchR
         }
     }
 
-    // The macro's query can't opt out of preparing, so the setting is made for one
-    // transaction instead.
-    let mut transaction = pool.begin().await?;
-    sqlx::query!("SET LOCAL plan_cache_mode = force_custom_plan")
-        .execute(&mut *transaction)
+    let hits: Vec<Hit> = sqlx::query_as(include_str!("search.sql"))
+        .bind(format!("%{}%", escape_like(name))) // $1: LIKE pattern
+        .bind(name) // $2: name as typed
+        .bind(EROTIC_THEME_ID) // $3: theme of games that are never listed
+        .bind(i64::from(limit)) // $4: most results to return
+        .persistent(false)
+        .fetch_all(pool)
         .await?;
-    let hits = sqlx::query_file_as!(
-        Hit,
-        "src/search.sql",
-        format!("%{}%", escape_like(name)), // $1: LIKE pattern
-        name,                               // $2: name as typed
-        EROTIC_THEME_ID,                    // $3: theme of games that are never listed
-        i64::from(limit)                    // $4: most results to return
-    )
-    .fetch_all(&mut *transaction)
-    .await?;
-    transaction.commit().await?;
 
     let game_ids: Vec<i32> = hits
         .iter()

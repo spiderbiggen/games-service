@@ -142,7 +142,7 @@ cargo run
 
 A migration creates the [`pg_trgm`](https://www.postgresql.org/docs/current/pgtrgm.html) extension for name search. Unless it is already installed, the database user needs the `CREATE` privilege on the database (`GRANT CREATE ON DATABASE <database> TO <user>;`), and the server must have the extension available. It is a trusted extension from PostgreSQL 13, so superuser rights aren't needed there. If the migration fails, the service doesn't start. The index helps names of three characters or more, not shorter ones.
 
-sqlx checks queries at compile time, except the game list query, which is built at runtime and covered by the [database tests](#database-tests). If `DATABASE_URL` is set, including through `.env`, it checks against that database, which needs the migrations applied. To build against the offline cache in the repository instead, set `SQLX_OFFLINE=true`.
+sqlx checks queries at compile time, except the game list query, which is built at runtime, and the search ranking, which runs unprepared. The [database tests](#database-tests) cover both. If `DATABASE_URL` is set, including through `.env`, it checks against that database, which needs the migrations applied. To build against the offline cache in the repository instead, set `SQLX_OFFLINE=true`.
 
 After changing a query or migration, refresh the cache and commit it. Run `cargo sqlx prepare` in `data/`, with `DATABASE_URL` pointing at a database that has the migrations applied and a `sqlx-cli` version that matches the `sqlx` dependency. It writes the cache to `data/.sqlx/`.
 

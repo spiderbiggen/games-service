@@ -1,6 +1,7 @@
 -- Ranks games and collections whose name contains the search text, for `data::search`.
 --
--- sqlx can only pass arguments by position:
+-- sqlx does not check this query at compile time (see `data::search`), and can only
+-- pass arguments by position:
 --   $1  the LIKE pattern: the escaped name between % signs
 --   $2  the name as typed, for the exact and prefix tiers
 --   $3  the theme id of games that are never listed
@@ -8,7 +9,7 @@
 --
 -- The tier is repeated so that parallel workers can compute it for games. Computed
 -- once, around the UNION, it made a common word about 60% slower.
-SELECT kind AS "kind!", id AS "id!", name AS "name!", slug AS "slug!", game_count FROM (
+SELECT kind, id, name, slug, game_count FROM (
     SELECT 'game' AS kind, g.id, g.name, g.slug, NULL::BIGINT AS game_count,
            CASE WHEN lower(immutable_unaccent(g.name)) = lower(immutable_unaccent($2)) THEN 0
                 WHEN p.popularity IS NOT NULL THEN 1
