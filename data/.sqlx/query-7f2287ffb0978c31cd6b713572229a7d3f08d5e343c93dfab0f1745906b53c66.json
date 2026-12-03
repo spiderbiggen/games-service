@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO platforms (id, name) VALUES ($1, $2)\nON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7f2287ffb0978c31cd6b713572229a7d3f08d5e343c93dfab0f1745906b53c66"
+}

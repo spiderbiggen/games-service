@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- Also removes their rows in collection_games, through the foreign key.\nDELETE FROM collections\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "9e83a52a58d552ab52b960f384f5a602706ba665122bfb4ddf444cbe83dbd0b8"
+}

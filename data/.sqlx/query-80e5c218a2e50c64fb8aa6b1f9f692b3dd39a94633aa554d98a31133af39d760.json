@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE sync_state SET last_games_sync_at = $1 WHERE id = 1\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "80e5c218a2e50c64fb8aa6b1f9f692b3dd39a94633aa554d98a31133af39d760"
+}

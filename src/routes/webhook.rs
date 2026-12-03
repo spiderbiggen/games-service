@@ -65,7 +65,7 @@ async fn handle_webhook(
         WebhookMethod::Delete => {
             let pool = state.pool.clone();
             tokio::spawn(async move {
-                if let Err(e) = data::delete_game(&pool, id).await {
+                if let Err(e) = data::games::delete(&pool, id).await {
                     tracing::error!("webhook delete failed for game {id}: {e}");
                 }
             });

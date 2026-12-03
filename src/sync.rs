@@ -72,7 +72,7 @@ pub async fn run_sync(igdb: &Igdb, pool: &PgPool) -> anyhow::Result<()> {
         error!("collection sync failed, keeping the previous collections: {e}");
     }
 
-    let since = data::get_last_games_sync_at(pool).await?;
+    let since = data::sync_state::last_games_sync_at(pool).await?;
     let sync_started_at = Utc::now();
 
     match since {
@@ -85,7 +85,7 @@ pub async fn run_sync(igdb: &Igdb, pool: &PgPool) -> anyhow::Result<()> {
     sync_game_types(igdb, pool).await?;
     sync_games(igdb, pool, since).await?;
 
-    data::set_last_games_sync_at(pool, sync_started_at).await?;
+    data::sync_state::set_last_games_sync_at(pool, sync_started_at).await?;
     info!("sync complete");
     Ok(())
 }
@@ -99,9 +99,9 @@ async fn sync_popularity(igdb: &Igdb, pool: &PgPool) -> anyhow::Result<()> {
     .await?;
     let popularity = popularity_from_igdb(primitives);
 
-    let stored = data::count_popularity(pool).await?;
+    let stored = data::popularity::count(pool).await?;
     check_popularity_replacement(popularity.len(), stored)?;
-    data::replace_popularity(pool, &popularity).await?;
+    data::popularity::replace_all(pool, &popularity).await?;
 
     info!("synced popularity of {} games", popularity.len());
     Ok(())
@@ -194,9 +194,9 @@ async fn sync_collections(igdb: &Igdb, pool: &PgPool) -> anyhow::Result<()> {
     .await?;
     let collections = collections_from_igdb(igdb_collections);
 
-    let stored = data::count_collections(pool).await?;
+    let stored = data::collections::count(pool).await?;
     check_collections_replacement(collections.len(), stored)?;
-    data::replace_collections(pool, &collections).await?;
+    data::collections::replace_all(pool, &collections).await?;
 
     info!("synced {} collections", collections.len());
     Ok(())
@@ -286,7 +286,7 @@ async fn sync_genres(igdb: &Igdb, pool: &PgPool) -> anyhow::Result<()> {
         for g in genres {
             match genre_from_igdb(g) {
                 Some(genre) => {
-                    if let Err(e) = data::upsert_genre(pool, &genre).await {
+                    if let Err(e) = data::genres::upsert(pool, &genre).await {
                         warn!("failed to upsert genre {}: {e}", genre.id.0);
                     }
                 }
@@ -323,7 +323,7 @@ async fn sync_platforms(igdb: &Igdb, pool: &PgPool) -> anyhow::Result<()> {
         for p in platforms {
             match platform_from_igdb(p) {
                 Some(platform) => {
-                    if let Err(e) = data::upsert_platform(pool, &platform).await {
+                    if let Err(e) = data::platforms::upsert(pool, &platform).await {
                         warn!("failed to upsert platform {}: {e}", platform.id.0);
                     }
                 }
@@ -360,7 +360,7 @@ async fn sync_game_types(igdb: &Igdb, pool: &PgPool) -> anyhow::Result<()> {
         for gt in game_types {
             match game_type_from_igdb(gt) {
                 Some(game_type) => {
-                    if let Err(e) = data::upsert_game_type(pool, &game_type).await {
+                    if let Err(e) = data::game_types::upsert(pool, &game_type).await {
                         warn!("failed to upsert game_type {}: {e}", game_type.id.0);
                     }
                 }
@@ -432,7 +432,7 @@ async fn sync_games(
         let games: Vec<_> = page.into_iter().filter_map(game_from_igdb).collect();
         skipped += received - games.len();
 
-        let failed = data::upsert_games(pool, &games).await;
+        let failed = data::games::upsert_many(pool, &games).await;
         for (id, e) in &failed {
             warn!("failed to upsert game {id}: {e}", id = id.0);
         }
@@ -641,7 +641,7 @@ pub async fn sync_single_game(igdb: &Igdb, pool: &PgPool, id: NonZeroU32) -> any
     match games.pop() {
         Some(game) => match game_from_igdb(game) {
             Some(domain_game) => {
-                data::upsert_game(pool, &domain_game).await?;
+                data::games::upsert(pool, &domain_game).await?;
                 info!("upserted game {id} via webhook");
             }
             None => warn!("game {id} from IGDB is missing required fields; skipping"),
