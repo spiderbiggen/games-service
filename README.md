@@ -19,7 +19,7 @@ Syncs game data from [IGDB](https://www.igdb.com/) into PostgreSQL and serves it
 | `limit`       | `20`                 | Page size; values above 500 are capped at 500           |
 | `offset`      | `0`                  | Number of games to skip                                 |
 | `kind`        |                      | Game type id (see [Syncing](#syncing))                  |
-| `name`        |                      | Case-insensitive substring of the name; `%` and `_` are matched literally |
+| `name`        |                      | Case- and accent-insensitive substring of the name (`pokemon` finds `Pokémon`); `%` and `_` are matched literally |
 | `multiplayer` |                      | `true` or `false`, see [Filtering](#filtering)          |
 | `genre_id`    |                      | IGDB genre id                                           |
 | `platform_id` |                      | IGDB platform id                                        |
@@ -36,7 +36,7 @@ Popularity is IGDB's [PopScore](https://api-docs.igdb.com/#popularity-primitive)
 
 With a `name`, the order is:
 
-1. Games whose name equals `name`, ignoring case
+1. Games whose name equals `name`, ignoring case and accents
 2. Other matches with a popularity value, most popular first, wherever the name matches
 3. Other matches without a value whose name starts with `name`
 4. The remaining matches

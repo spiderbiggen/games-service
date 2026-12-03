@@ -307,6 +307,28 @@ async fn every_sort_runs_with_no_filters_and_with_all_of_them(pool: PgPool) {
     }
 }
 
+#[sqlx::test]
+#[ignore = "needs PostgreSQL"]
+async fn name_search_ignores_accents_in_the_name_and_in_the_search(pool: PgPool) {
+    insert(&pool, &[game(1, "Pokémon Red"), game(2, "Pokemon Blue")]).await;
+
+    for search in ["pokemon", "POKÉMON", "pokémon", "kemon r"] {
+        let query = ListGamesQuery {
+            name: Some(search.to_owned()),
+            sort_by: SortField::Popularity,
+            ..first_page()
+        };
+        let ids = list_ids(&pool, query).await;
+        assert!(ids.contains(&1), "{search}: {ids:?}");
+    }
+
+    let both = ListGamesQuery {
+        name: Some("pokemon".to_owned()),
+        ..first_page()
+    };
+    assert_eq!(list_ids(&pool, both).await.len(), 2);
+}
+
 fn popularity(game_id: u32, popularity: f64) -> GamePopularity {
     GamePopularity {
         game_id: GameId(NonZeroU32::new(game_id).unwrap()),
