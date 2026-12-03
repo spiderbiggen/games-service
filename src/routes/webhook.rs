@@ -34,13 +34,12 @@ struct WebhookPayload {
     id: NonZeroU32,
 }
 
-/// `POST /webhooks/igdb/games?method=create|update|delete`
+/// `POST /api/v1/webhooks/igdb/games?method=create|update|delete`
 ///
 /// Validates the `X-Secret` header, then upserts or deletes the game in the local database.
 /// Every request is rejected with `401 Unauthorized` if no secret is configured.
-/// Responds with `200 OK` immediately; IGDB retries on non-2xx.
-///
-/// Note: IGDB webhooks require a paid plan. Configure `IGDB_WEBHOOK_SECRET` in the environment.
+/// Responds with `200 OK` immediately: IGDB counts a response that takes over 15
+/// seconds as failed, and deactivates a webhook after 5 failures.
 async fn handle_webhook(
     State(state): State<Arc<AppState>>,
     Query(query): Query<WebhookQuery>,
