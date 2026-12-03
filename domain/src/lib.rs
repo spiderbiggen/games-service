@@ -82,3 +82,22 @@ pub struct Game {
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
+
+/// A collection as a search result: its stored games are counted, not listed.
+#[derive(Debug, Clone, Serialize)]
+pub struct CollectionSummary {
+    pub id: CollectionId,
+    pub name: String,
+    pub slug: String,
+    /// How many of the collection's games are stored and listed by the API.
+    pub game_count: u32,
+}
+
+/// One entry of a search, which mixes games and collections. In JSON, `type` says
+/// which it is and the other fields are those of the game or the collection.
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum SearchResult {
+    Game(Box<Game>),
+    Collection(CollectionSummary),
+}

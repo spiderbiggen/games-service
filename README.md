@@ -74,6 +74,23 @@ The games are returned in a `games` array. `GET /games/{id}` returns a single ga
 
 `summary`, `total_rating` and `total_rating_count` are left out when there is no value, and so are `genre_ids` and `platform_ids` when the list is empty. `cover_image_id` is not filled in yet, so it is always left out. `created_at` and `updated_at` are IGDB's timestamps. Genre and platform names are stored, but no endpoint serves them yet.
 
+### Searching games and collections
+
+`GET /search?name=pokemon&limit=10` finds games and collections (series, such as all main Pokémon games) with one request, ranked in one list. `name` is required and is matched like the `name` of `GET /games`: ignoring case and accents, with `%` and `_` taken literally. `limit` defaults to 10 and is at most 50. There is no `offset`.
+
+```json
+{
+  "results": [
+    { "type": "collection", "id": 314, "name": "Pokémon", "slug": "pokemon", "game_count": 86 },
+    { "type": "game", "id": 12515, "kind": 0, "slug": "pokemon-go", "name": "Pokémon Go", "first_release_date": "2016-07-06T00:00:00Z", "created_at": "...", "updated_at": "..." }
+  ]
+}
+```
+
+A `game` has the fields of `GET /games`. A `collection` has its `id`, `name`, `slug` and `game_count`, the number of its games that are stored and listed. Collections without such a game are not returned, and games with the erotic theme count for nothing.
+
+The order is the one of [sorting by popularity](#sorting-by-popularity) with a `name`, for games and collections alike: names that equal `name` first, then results with a score, then prefix matches, then the rest. A game's score is its popularity. A collection's score is the summed popularity of its listed games, which puts a series above its own games. On equal rank a collection comes before a game.
+
 ### Webhook
 
 The webhook accepts IGDB's game events. The `X-Secret` header must match `IGDB_WEBHOOK_SECRET`; a well-formed request with a wrong or missing secret gets `401`. Requests need a `method` and a JSON body with the game's `id`, and are rejected if either is missing or invalid. If `IGDB_WEBHOOK_SECRET` is unset or blank, the webhook is disabled and no event is accepted.
@@ -90,7 +107,7 @@ The service syncs in the background on startup, and again `SYNC_INTERVAL_HOURS` 
 - Until a sync has succeeded, all matching games are fetched. After that, only games updated or released since the last successful sync are fetched.
 - A run only counts as successful if every game request and save worked, so the next run covers anything a failed one missed.
 - Syncing never deletes games. Deletions only arrive through the webhook.
-- Collections (series of games, with the ids of their games) are fetched in full every run and replaced in one transaction, because a collection changes when its games do. As with popularity, the old ones are kept if a request fails or IGDB returns nothing or less than half as many as are stored, and a failure doesn't affect the rest of the run. No endpoint serves them yet. If IGDB's data really has shrunk that much, empty the `collections` table to accept it.
+- Collections (series of games, with the ids of their games) are fetched in full every run and replaced in one transaction, because a collection changes when its games do. As with popularity, the old ones are kept if a request fails or IGDB returns nothing or less than half as many as are stored, and a failure doesn't affect the rest of the run. [`GET /search`](#searching-games-and-collections) serves them. If IGDB's data really has shrunk that much, empty the `collections` table to accept it.
 - Popularity changes without games being updated, so it is replaced in full at the start of every run. The old values are kept if any request fails, or if IGDB returns nothing or less than half as many values as are stored. A popularity failure doesn't affect the rest of the run. If IGDB's data really has shrunk that much, empty the `game_popularity` table to accept it.
 
 ### Upgrading to popularity data
@@ -125,7 +142,7 @@ cargo run
 
 A migration creates the [`pg_trgm`](https://www.postgresql.org/docs/current/pgtrgm.html) extension for name search. Unless it is already installed, the database user needs the `CREATE` privilege on the database (`GRANT CREATE ON DATABASE <database> TO <user>;`), and the server must have the extension available. It is a trusted extension from PostgreSQL 13, so superuser rights aren't needed there. If the migration fails, the service doesn't start. The index helps names of three characters or more, not shorter ones.
 
-sqlx checks queries at compile time, except the game list query, which is built at runtime and covered by the [database tests](#database-tests). If `DATABASE_URL` is set, including through `.env`, it checks against that database, which needs the migrations applied. To build against the offline cache in the repository instead, set `SQLX_OFFLINE=true`.
+sqlx checks queries at compile time, except the game list query, which is built at runtime, and the search ranking, which runs unprepared. The [database tests](#database-tests) cover both. If `DATABASE_URL` is set, including through `.env`, it checks against that database, which needs the migrations applied. To build against the offline cache in the repository instead, set `SQLX_OFFLINE=true`.
 
 After changing a query or migration, refresh the cache and commit it. Run `cargo sqlx prepare` in `data/`, with `DATABASE_URL` pointing at a database that has the migrations applied and a `sqlx-cli` version that matches the `sqlx` dependency. It writes the cache to `data/.sqlx/`.
 
