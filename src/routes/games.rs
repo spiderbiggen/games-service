@@ -84,7 +84,7 @@ impl From<ListGamesParams> for ListGamesQuery {
 // Handlers
 // ---------------------------------------------------------------------------
 
-/// `GET /games`
+/// `GET /api/v1/games`
 ///
 /// Query params:
 /// - `limit` (default 20, max 500)
@@ -98,7 +98,7 @@ impl From<ListGamesParams> for ListGamesQuery {
 /// Games with the erotic theme are never listed.
 ///
 /// To retrieve the top N games by popularity:
-/// `GET /games?sort_by=popularity&limit=N`
+/// `GET /api/v1/games?sort_by=popularity&limit=N`
 async fn list_games(
     State(state): State<Arc<AppState>>,
     Query(params): Query<ListGamesParams>,
@@ -112,7 +112,7 @@ async fn list_games(
     }
 }
 
-/// `GET /games/:id`
+/// `GET /api/v1/games/{id}`
 async fn get_game(State(state): State<Arc<AppState>>, Path(id): Path<u32>) -> impl IntoResponse {
     match data::get_game(&state.pool, id).await {
         Ok(Some(game)) => Json(game).into_response(),

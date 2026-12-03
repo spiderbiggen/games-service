@@ -26,6 +26,9 @@ use tracing::Level;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
+/// Path under which every endpoint is served.
+const API_PREFIX: &str = "/api/v1";
+
 static SOCKET: &SocketAddr = &SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), 8000);
 
 pub struct AppState {
@@ -98,20 +101,20 @@ fn get_app_state(config: Config) -> anyhow::Result<AppState> {
 
 fn get_router() -> Router<Arc<AppState>> {
     let (sensitive_request_layer, sensitive_response_layer) = sensitive_headers_layers();
-    Router::new()
+    let api = Router::new()
         .merge(routes::games::router())
         .merge(routes::search::router())
-        .merge(routes::webhook::router())
-        .layer(
-            ServiceBuilder::new()
-                .set_x_request_id(MakeRequestUuid)
-                .layer(sensitive_request_layer)
-                .layer(trace_layer())
-                .layer(RequestDecompressionLayer::new())
-                .layer(CompressionLayer::new())
-                .layer(sensitive_response_layer)
-                .propagate_x_request_id(),
-        )
+        .merge(routes::webhook::router());
+    Router::new().nest(API_PREFIX, api).layer(
+        ServiceBuilder::new()
+            .set_x_request_id(MakeRequestUuid)
+            .layer(sensitive_request_layer)
+            .layer(trace_layer())
+            .layer(RequestDecompressionLayer::new())
+            .layer(CompressionLayer::new())
+            .layer(sensitive_response_layer)
+            .propagate_x_request_id(),
+    )
 }
 
 fn trace_layer() -> TraceLayer<HttpMakeClassifier> {
@@ -144,9 +147,61 @@ fn sensitive_headers_layers() -> (
 mod tests {
     use super::*;
     use axum::body::Body;
-    use axum::http::{HeaderMap, Request};
+    use axum::http::{HeaderMap, Request, StatusCode};
     use axum::routing::get;
+    use data::PgConnectOptions;
     use tower::ServiceExt;
+
+    /// The status of a request to the service, without a database: only requests
+    /// that are answered before one is needed can be tested this way.
+    async fn status(request: Request<Body>) -> StatusCode {
+        // Another test may have installed it already.
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        let state = AppState {
+            pool: PgPoolOptions::new().connect_lazy_with(PgConnectOptions::new()),
+            igdb: Igdb::new("client id", "client secret").unwrap(),
+            webhook_secret: None,
+        };
+        let app = get_router().with_state(Arc::new(state));
+        app.oneshot(request).await.unwrap().status()
+    }
+
+    fn get_request(uri: &str) -> Request<Body> {
+        Request::get(uri).body(Body::empty()).unwrap()
+    }
+
+    fn webhook_request(uri: &str) -> Request<Body> {
+        Request::post(uri)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(r#"{"id":1}"#))
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn endpoints_are_served_under_the_api_prefix() {
+        for uri in ["/api/v1/search?name=%20", "/api/v1/games?sort_by=unknown"] {
+            assert_eq!(
+                status(get_request(uri)).await,
+                StatusCode::BAD_REQUEST,
+                "{uri}"
+            );
+        }
+        let webhook = webhook_request("/api/v1/webhooks/igdb/games?method=delete");
+        assert_eq!(status(webhook).await, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn unversioned_paths_are_gone() {
+        for uri in ["/search?name=%20", "/games?sort_by=unknown", "/games/abc"] {
+            assert_eq!(
+                status(get_request(uri)).await,
+                StatusCode::NOT_FOUND,
+                "{uri}"
+            );
+        }
+        let webhook = webhook_request("/webhooks/igdb/games?method=delete");
+        assert_eq!(status(webhook).await, StatusCode::NOT_FOUND);
+    }
 
     #[tokio::test]
     async fn webhook_secret_header_is_hidden_from_logs() {

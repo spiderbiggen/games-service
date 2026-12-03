@@ -24,7 +24,7 @@ pub struct SearchParams {
     limit: u32,
 }
 
-/// `GET /search`
+/// `GET /api/v1/search`
 ///
 /// Searches games and collections (series) by name in one ranked list, so that a
 /// search box needs a single request.
