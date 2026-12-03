@@ -1,18 +1,10 @@
-use crate::AppState;
+use crate::errors::Error;
+use axum::Json;
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
-use axum::response::IntoResponse;
-use axum::routing::get;
-use axum::{Json, Router};
+use data::PgPool;
 use data::games::{ListQuery, SortField, SortOrder};
-use serde::Deserialize;
-use std::sync::Arc;
-
-pub fn router() -> Router<Arc<AppState>> {
-    Router::new()
-        .route("/games", get(list_games))
-        .route("/games/{id}", get(get_game))
-}
+use domain::Game;
+use serde::{Deserialize, Serialize};
 
 // ---------------------------------------------------------------------------
 // Query parameter types
@@ -86,7 +78,12 @@ impl From<ListGamesParams> for ListQuery {
 // Handlers
 // ---------------------------------------------------------------------------
 
-/// `GET /api/v1/games`
+#[derive(Debug, Serialize)]
+pub struct Games {
+    games: Vec<Game>,
+}
+
+/// `GET /v1/games`
 ///
 /// Query params:
 /// - `limit` (default 20, max 500)
@@ -101,30 +98,21 @@ impl From<ListGamesParams> for ListQuery {
 /// Games with the erotic theme are never listed.
 ///
 /// To retrieve the top N games by popularity:
-/// `GET /api/v1/games?sort_by=popularity&limit=N`
-async fn list_games(
-    State(state): State<Arc<AppState>>,
+/// `GET /v1/games?sort_by=popularity&limit=N`
+pub async fn list(
+    State(pool): State<PgPool>,
     Query(params): Query<ListGamesParams>,
-) -> impl IntoResponse {
-    match data::games::list(&state.pool, params.into()).await {
-        Ok(games) => Json(serde_json::json!({ "games": games })).into_response(),
-        Err(e) => {
-            tracing::error!("list_games failed: {e}");
-            StatusCode::INTERNAL_SERVER_ERROR.into_response()
-        }
-    }
+) -> Result<Json<Games>, Error> {
+    let games = data::games::list(&pool, params.into()).await?;
+    Ok(Json(Games { games }))
 }
 
-/// `GET /api/v1/games/{id}`
-async fn get_game(State(state): State<Arc<AppState>>, Path(id): Path<u32>) -> impl IntoResponse {
-    match data::games::by_id(&state.pool, id).await {
-        Ok(Some(game)) => Json(game).into_response(),
-        Ok(None) => StatusCode::NOT_FOUND.into_response(),
-        Err(e) => {
-            tracing::error!("get_game({id}) failed: {e}");
-            StatusCode::INTERNAL_SERVER_ERROR.into_response()
-        }
-    }
+/// `GET /v1/games/{id}`
+pub async fn by_id(State(pool): State<PgPool>, Path(id): Path<u32>) -> Result<Json<Game>, Error> {
+    let game = data::games::by_id(&pool, id)
+        .await?
+        .ok_or(Error::NotFound)?;
+    Ok(Json(game))
 }
 
 #[cfg(test)]

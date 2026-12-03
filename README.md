@@ -4,19 +4,22 @@ Syncs game data from [IGDB](https://www.igdb.com/) into PostgreSQL and serves it
 
 ## API
 
-Every endpoint is versioned under `/api/v1`.
+Every endpoint is versioned under `/v1`, except the health check.
 
-| Endpoint                                                         | Description                          |
-|------------------------------------------------------------------|--------------------------------------|
-| `GET /api/v1/games`                                              | List games, with filters and sorting |
-| `GET /api/v1/games/{id}`                                         | One game by IGDB id, or `404`        |
-| `GET /api/v1/collections/{id}`                                   | One collection (series) by IGDB id, or `404`|
-| `GET /api/v1/search`                                             | Search games and collections by name |
-| `POST /api/v1/webhooks/igdb/games?method=create\|update\|delete` | IGDB webhook for games               |
+| Endpoint                                                     | Description                                   |
+|--------------------------------------------------------------|-----------------------------------------------|
+| `GET /health`                                                | Health check (`204`), also without a database |
+| `GET /v1/games`                                              | List games, with filters and sorting          |
+| `GET /v1/games/{id}`                                         | One game by IGDB id, or `404`                 |
+| `GET /v1/collections/{id}`                                   | One collection (series) by IGDB id, or `404`  |
+| `GET /v1/search`                                             | Search games and collections by name          |
+| `POST /v1/webhooks/igdb/games?method=create\|update\|delete` | IGDB webhook for games                        |
+
+Errors the service itself reports have a JSON body with the name of the status, such as `{"error": "Not Found"}`. Requests it can't parse, and unknown paths, are answered without that body.
 
 ### Listing games
 
-`GET /api/v1/games` takes these query parameters, all optional:
+`GET /v1/games` takes these query parameters, all optional:
 
 | Parameter     | Default              | Description                                             |
 |---------------|----------------------|---------------------------------------------------------|
@@ -31,7 +34,7 @@ Every endpoint is versioned under `/api/v1`.
 | `sort_by`     | `first_release_date` | `first_release_date`, `total_rating` or `popularity`    |
 | `order`       | `desc`               | `asc` or `desc`; only applies to `first_release_date`   |
 
-Sorting by `total_rating` is always highest first, with unrated games last. For example, `GET /api/v1/games?sort_by=total_rating&limit=10` returns the 10 highest-rated games.
+Sorting by `total_rating` is always highest first, with unrated games last. For example, `GET /v1/games?sort_by=total_rating&limit=10` returns the 10 highest-rated games.
 
 #### Sorting by popularity
 
@@ -46,15 +49,15 @@ With a `name`, the order is:
 3. Other matches without a value whose name starts with `name`
 4. The remaining matches
 
-For example, `GET /api/v1/games?sort_by=popularity&multiplayer=true&limit=100` returns the 100 most popular multiplayer games, and `GET /api/v1/games?name=mine&sort_by=popularity&limit=25` suits search as you type.
+For example, `GET /v1/games?sort_by=popularity&multiplayer=true&limit=100` returns the 100 most popular multiplayer games, and `GET /v1/games?name=mine&sort_by=popularity&limit=25` suits search as you type.
 
 #### Filtering
 
 `multiplayer=true` keeps games with at least one of the IGDB game modes Multiplayer, Co-operative, Massively Multiplayer Online or Battle Royale. Split screen on its own does not count. `multiplayer=false` returns all other games, including those for which IGDB lists no game modes, so it doesn't guarantee that a game is single player.
 
-`GET /api/v1/games` never lists games with IGDB's "Erotic" theme. This relies on IGDB's tagging, so untagged adult games are listed. `GET /api/v1/games/{id}` and the webhook treat these games like any other.
+`GET /v1/games` never lists games with IGDB's "Erotic" theme. This relies on IGDB's tagging, so untagged adult games are listed. `GET /v1/games/{id}` and the webhook treat these games like any other.
 
-The games are returned in a `games` array. `GET /api/v1/games/{id}` returns a single game object.
+The games are returned in a `games` array. `GET /v1/games/{id}` returns a single game object.
 
 ```json
 {
@@ -81,7 +84,7 @@ The games are returned in a `games` array. `GET /api/v1/games/{id}` returns a si
 
 ### Searching games and collections
 
-`GET /api/v1/search?name=pokemon&limit=10` finds games and collections (series, such as all main Pokémon games) with one request, ranked in one list. `name` is required and is matched like the `name` of `GET /api/v1/games`: ignoring case and accents, with `%` and `_` taken literally. `limit` defaults to 10 and is at most 50. There is no `offset`.
+`GET /v1/search?name=pokemon&limit=10` finds games and collections (series, such as all main Pokémon games) with one request, ranked in one list. `name` is required and is matched like the `name` of `GET /v1/games`: ignoring case and accents, with `%` and `_` taken literally. `limit` defaults to 10 and is at most 50. There is no `offset`.
 
 ```json
 {
@@ -92,19 +95,19 @@ The games are returned in a `games` array. `GET /api/v1/games/{id}` returns a si
 }
 ```
 
-A `game` has the fields of `GET /api/v1/games`. A `collection` has its `id`, `name`, `slug` and `game_count`, the number of its games that are stored and listed. Collections without such a game are not returned, and games with the erotic theme count for nothing.
+A `game` has the fields of `GET /v1/games`. A `collection` has its `id`, `name`, `slug` and `game_count`, the number of its games that are stored and listed. Collections without such a game are not returned, and games with the erotic theme count for nothing.
 
 The order is the one of [sorting by popularity](#sorting-by-popularity) with a `name`, for games and collections alike: names that equal `name` first, then results with a score, then prefix matches, then the rest. A game's score is its popularity. A collection's score is the summed popularity of its listed games, which puts a series above its own games. On equal rank a collection comes before a game.
 
 ### Collections
 
-A collection is a series of games. `GET /api/v1/collections/{id}` returns it with `game_count`, the number of its games that are stored and listed:
+A collection is a series of games. `GET /v1/collections/{id}` returns it with `game_count`, the number of its games that are stored and listed:
 
 ```json
 { "id": 314, "name": "Pokémon", "slug": "pokemon", "game_count": 86 }
 ```
 
-Its games come from `GET /api/v1/games?collection_id=314`, which takes the other filters, sorting and paging too. For example, `GET /api/v1/games?collection_id=314&sort_by=popularity` lists the series most popular first.
+Its games come from `GET /v1/games?collection_id=314`, which takes the other filters, sorting and paging too. For example, `GET /v1/games?collection_id=314&sort_by=popularity` lists the series most popular first.
 
 A collection without a listed game gives `404`. As a filter, an unknown `collection_id` just matches no games.
 
@@ -121,7 +124,7 @@ IGDB's [webhooks](https://api-docs.igdb.com/#webhooks) are registered per method
 ```sh
 curl -X POST https://api.igdb.com/v4/games/webhooks/ \
   -H "Client-ID: $IGDB_CLIENT_ID" -H "Authorization: Bearer $ACCESS_TOKEN" \
-  --data-urlencode "url=https://<host>/api/v1/webhooks/igdb/games?method=create" \
+  --data-urlencode "url=https://<host>/v1/webhooks/igdb/games?method=create" \
   --data-urlencode "secret=$IGDB_WEBHOOK_SECRET" \
   -d method=create
 ```
@@ -136,7 +139,7 @@ The service syncs in the background on startup, and again `SYNC_INTERVAL_HOURS` 
 - Until a sync has succeeded, all matching games are fetched. After that, only games updated or released since the last successful sync are fetched.
 - A run only counts as successful if every game request and save worked, so the next run covers anything a failed one missed.
 - Syncing never deletes games. Deletions only arrive through the webhook.
-- Collections (series of games, with the ids of their games) are fetched in full every run and replaced in one transaction, because a collection changes when its games do. As with popularity, the old ones are kept if a request fails or IGDB returns nothing or less than half as many as are stored, and a failure doesn't affect the rest of the run. [`GET /api/v1/search`](#searching-games-and-collections) serves them. If IGDB's data really has shrunk that much, empty the `collections` table to accept it.
+- Collections (series of games, with the ids of their games) are fetched in full every run and replaced in one transaction, because a collection changes when its games do. As with popularity, the old ones are kept if a request fails or IGDB returns nothing or less than half as many as are stored, and a failure doesn't affect the rest of the run. [`GET /v1/search`](#searching-games-and-collections) serves them. If IGDB's data really has shrunk that much, empty the `collections` table to accept it.
 - Popularity changes without games being updated, so it is replaced in full at the start of every run. The old values are kept if any request fails, or if IGDB returns nothing or less than half as many values as are stored. A popularity failure doesn't affect the rest of the run. If IGDB's data really has shrunk that much, empty the `game_popularity` table to accept it.
 
 ### Upgrading to popularity data
