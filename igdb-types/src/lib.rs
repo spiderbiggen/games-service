@@ -1,7 +1,7 @@
-use chrono::serde::ts_seconds_option::deserialize as ts_seconds_option;
-use chrono::{DateTime, Utc};
 use igdb_core::{Endpoint, FieldType, Operand, QueryFields, kind};
 use igdb_derive::{FieldNames, SparseDebug};
+use jiff::Timestamp;
+use jiff::fmt::serde::timestamp::second::optional::deserialize as ts_seconds_option;
 use serde::{Deserialize, Serialize};
 use std::fmt::Debug;
 use std::num::NonZeroU32;
@@ -135,7 +135,7 @@ pub struct Game {
         deserialize_with = "ts_seconds_option",
         skip_serializing_if = "Option::is_none"
     )]
-    pub created_at: Option<DateTime<Utc>>,
+    pub created_at: Option<Timestamp>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dlcs: Vec<GameId>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -151,7 +151,7 @@ pub struct Game {
         deserialize_with = "ts_seconds_option",
         skip_serializing_if = "Option::is_none"
     )]
-    pub first_release_date: Option<DateTime<Utc>>,
+    pub first_release_date: Option<Timestamp>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub forks: Vec<GameId>,
     /// The main franchise
@@ -278,7 +278,7 @@ pub struct Game {
         deserialize_with = "ts_seconds_option",
         skip_serializing_if = "Option::is_none"
     )]
-    pub updated_at: Option<DateTime<Utc>>,
+    pub updated_at: Option<Timestamp>,
     /// The website address (URL) of the item
     #[serde(skip_serializing_if = "Option::is_none")]
     #[sparse_debug(as_str)]
@@ -369,7 +369,7 @@ pub struct Collection {
         deserialize_with = "ts_seconds_option",
         skip_serializing_if = "Option::is_none"
     )]
-    pub updated_at: Option<DateTime<Utc>>,
+    pub updated_at: Option<Timestamp>,
 }
 
 impl QueryFields for Collection {
@@ -430,7 +430,7 @@ pub struct PopularityPrimitive {
         deserialize_with = "ts_seconds_option",
         skip_serializing_if = "Option::is_none"
     )]
-    pub calculated_at: Option<DateTime<Utc>>,
+    pub calculated_at: Option<Timestamp>,
 }
 
 impl QueryFields for PopularityPrimitive {
@@ -457,9 +457,9 @@ pub struct GameType {
     #[serde(rename = "type")]
     pub r#type: Option<String>,
     #[serde(default, deserialize_with = "ts_seconds_option")]
-    pub created_at: Option<DateTime<Utc>>,
+    pub created_at: Option<Timestamp>,
     #[serde(default, deserialize_with = "ts_seconds_option")]
-    pub updated_at: Option<DateTime<Utc>>,
+    pub updated_at: Option<Timestamp>,
     pub checksum: Option<Uuid>,
 }
 
@@ -489,6 +489,28 @@ mod tests {
     /// The `Debug` output of the model that `json` decodes to.
     fn debug<M: DeserializeOwned + Debug>(json: &str) -> String {
         format!("{:?}", serde_json::from_str::<M>(json).unwrap())
+    }
+
+    #[test]
+    fn timestamps_are_decoded_from_unix_seconds() {
+        let created_at = |json| serde_json::from_str::<Game>(json).unwrap().created_at;
+
+        assert_eq!(created_at(r#"{"id": 7}"#), None);
+        assert_eq!(created_at(r#"{"id": 7, "created_at": null}"#), None);
+        assert_eq!(
+            created_at(r#"{"id": 7, "created_at": -362793600}"#),
+            Some(Timestamp::from_second(-362_793_600).unwrap())
+        );
+    }
+
+    #[test]
+    fn timestamps_that_are_not_unix_seconds_are_rejected() {
+        for json in [
+            r#"{"id": 7, "created_at": "1970-01-01T00:00:00Z"}"#,
+            r#"{"id": 7, "created_at": 9223372036854775807}"#,
+        ] {
+            assert!(serde_json::from_str::<Game>(json).is_err(), "{json}");
+        }
     }
 
     #[test]

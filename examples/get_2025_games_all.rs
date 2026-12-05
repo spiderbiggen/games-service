@@ -1,7 +1,9 @@
-use chrono::{Months, NaiveDate, NaiveTime};
 use igdb::filter::Condition;
 use igdb::models::{Game, GameFields, GameTypeId};
 use igdb::{Igdb, Limit, QueryBuilder, QueryFields};
+use jiff::Timestamp;
+use jiff::civil::date;
+use jiff::tz::TimeZone;
 use std::env::var;
 use std::io::BufWriter;
 use std::io::Write;
@@ -17,15 +19,20 @@ fn client_secret() -> String {
     var("IGDB_CLIENT_SECRET").expect("IGDB_CLIENT_SECRET should be set as an environment variable")
 }
 
+fn start_of_year(year: i16) -> Timestamp {
+    TimeZone::UTC
+        .to_timestamp(date(year, 1, 1).at(0, 0, 0, 0))
+        .expect("the start of the year should be a valid timestamp")
+}
+
 #[tokio::main]
 async fn main() {
     let _ = dotenv::dotenv();
 
     let igdb = Igdb::new(client_id(), client_secret()).unwrap();
 
-    let date = NaiveDate::from_yo_opt(2025, 1).unwrap();
-    let start = date.and_time(NaiveTime::MIN).and_utc();
-    let end = start + Months::new(12);
+    let start = start_of_year(2025);
+    let end = start_of_year(2026);
 
     let limit = Limit::MAX;
     let filter = Condition::gte(GameFields::first_release_date, start)

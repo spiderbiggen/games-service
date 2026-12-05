@@ -139,12 +139,12 @@ async fn games_all_fields_sorted_by_id_desc() {
 #[tokio::test]
 async fn games_released_all_fields_sorted_by_release_desc() {
     let igdb = common::setup();
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let builder = QueryBuilder::<Game>::new()
         .all_fields()
         .filter_raw(format!(
             "first_release_date < {} & game_type = (0,4,8,9)",
-            now.timestamp()
+            now.as_second()
         ))
         .sort_desc(&GameFields::FirstReleaseDate);
     let games = dbg!(igdb.query(&builder).await.unwrap());
@@ -157,13 +157,13 @@ async fn games_released_core_fields_sorted_by_release_desc() {
     const LIMIT: Limit = Limit::new(500).unwrap();
 
     let igdb = common::setup();
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let builder = QueryBuilder::<Game>::new()
         .fields(Game::core_fields())
         .fields(&[GameFields::Summary, GameFields::Cover, GameFields::Artworks])
         .filter_raw(format!(
             "first_release_date < {} & game_type = (0,4,8,9)",
-            now.timestamp()
+            now.as_second()
         ))
         .limit(LIMIT)
         .sort_desc(&GameFields::FirstReleaseDate);

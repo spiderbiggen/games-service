@@ -1,7 +1,7 @@
 //! Rows as `PostgreSQL` returns them, and their conversion into `domain` types.
 
-use chrono::{DateTime, Utc};
 use domain::{Game, GameId, GameTypeId};
+use jiff_sqlx::Timestamp;
 use std::num::NonZeroU32;
 
 /// A row of the `games` table.
@@ -17,11 +17,11 @@ pub(crate) struct GameRow {
     pub(crate) platform_ids: Vec<i32>,
     pub(crate) game_mode_ids: Vec<i32>,
     pub(crate) theme_ids: Vec<i32>,
-    pub(crate) first_release_date: DateTime<Utc>,
+    pub(crate) first_release_date: Timestamp,
     pub(crate) total_rating: Option<f64>,
     pub(crate) total_rating_count: Option<i32>,
-    pub(crate) created_at: DateTime<Utc>,
-    pub(crate) updated_at: DateTime<Utc>,
+    pub(crate) created_at: Timestamp,
+    pub(crate) updated_at: Timestamp,
 }
 
 impl TryFrom<GameRow> for Game {
@@ -40,11 +40,11 @@ impl TryFrom<GameRow> for Game {
             platform_ids: row.platform_ids.iter().map(|&n| n as u32).collect(),
             game_mode_ids: row.game_mode_ids.iter().map(|&n| n as u32).collect(),
             theme_ids: row.theme_ids.iter().map(|&n| n as u32).collect(),
-            first_release_date: row.first_release_date,
+            first_release_date: row.first_release_date.to_jiff(),
             total_rating: row.total_rating,
             total_rating_count: row.total_rating_count.map(|n| n as u32),
-            created_at: row.created_at,
-            updated_at: row.updated_at,
+            created_at: row.created_at.to_jiff(),
+            updated_at: row.updated_at.to_jiff(),
         })
     }
 }

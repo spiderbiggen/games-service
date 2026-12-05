@@ -9,15 +9,16 @@ mod games;
 mod list;
 mod popularity;
 mod search;
+mod sync_state;
 
-use chrono::{DateTime, Utc};
 use data::PgPool;
 use data::games::ListQuery;
 use domain::{Collection, CollectionId, Game, GameId, GamePopularity, GameTypeId};
+use jiff::Timestamp;
 use std::num::NonZeroU32;
 
-fn timestamp(seconds: i64) -> DateTime<Utc> {
-    DateTime::from_timestamp(seconds, 0).unwrap()
+fn timestamp(seconds: i64) -> Timestamp {
+    Timestamp::from_second(seconds).unwrap()
 }
 
 /// A game released `id` seconds after the epoch, so a higher id is a newer game.

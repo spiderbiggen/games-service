@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::num::NonZeroU32;
 
@@ -74,13 +74,13 @@ pub struct Game {
     /// IGDB theme ids. Used for filtering and not part of the API response.
     #[serde(skip_serializing)]
     pub theme_ids: Vec<u32>,
-    pub first_release_date: DateTime<Utc>,
+    pub first_release_date: Timestamp,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub total_rating: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub total_rating_count: Option<u32>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
 /// A collection as a search result: its stored games are counted, not listed.

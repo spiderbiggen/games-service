@@ -1,7 +1,6 @@
 //! Typed fields, which say what a filter may compare a field with.
 
 use crate::push_string_literal;
-use chrono::{DateTime, Utc};
 use std::fmt::{self, Write as _};
 use std::marker::PhantomData;
 use url::Url;
@@ -89,7 +88,7 @@ field_types!(Integer: i32, i64, u32, u64);
 field_types!(Float: f32, f64);
 field_types!(Bool: bool);
 field_types!(Text: String, Box<str>, Url, Uuid);
-field_types!(Timestamp: DateTime<Utc>);
+field_types!(Timestamp: jiff::Timestamp);
 
 impl<T: FieldType> FieldType for Option<T> {
     type Kind = T::Kind;
@@ -173,8 +172,8 @@ impl Operand<Text> for String {
     }
 }
 
-impl Operand<Timestamp> for DateTime<Utc> {
+impl Operand<Timestamp> for jiff::Timestamp {
     fn push_to(self, query: &mut String) {
-        let _ = write!(query, "{}", self.timestamp());
+        let _ = write!(query, "{}", self.as_second());
     }
 }

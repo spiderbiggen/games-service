@@ -110,10 +110,10 @@ fn check_popularity_replacement(fetched: usize, stored: u64) -> anyhow::Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{DateTime, Utc};
+    use jiff::Timestamp;
 
-    fn timestamp(secs: i64) -> DateTime<Utc> {
-        DateTime::from_timestamp(secs, 0).unwrap()
+    fn timestamp(secs: i64) -> Timestamp {
+        Timestamp::from_second(secs).unwrap()
     }
 
     fn primitive(id: u32, game_id: Option<u32>, value: Option<f64>) -> PopularityPrimitive {

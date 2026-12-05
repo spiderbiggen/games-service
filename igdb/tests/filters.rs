@@ -1,6 +1,6 @@
-use chrono::DateTime;
 use igdb::models::{Game, GameFields, GameId, GenreId};
 use igdb::{Condition, Filter, Limit, QueryBuilder};
+use jiff::Timestamp;
 
 mod common;
 
@@ -109,8 +109,8 @@ async fn number_time_and_id_filters() {
     })
     .await;
 
-    let start = DateTime::from_timestamp(1_000_000_000, 0).unwrap();
-    let end = DateTime::from_timestamp(1_100_000_000, 0).unwrap();
+    let start = Timestamp::from_second(1_000_000_000).unwrap();
+    let end = Timestamp::from_second(1_100_000_000).unwrap();
     let found = games(
         Condition::gte(GameFields::first_release_date, start)
             .and(Condition::lt(GameFields::first_release_date, end))

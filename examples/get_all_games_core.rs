@@ -22,7 +22,7 @@ async fn main() {
 
     let igdb = Igdb::new(client_id(), client_secret()).unwrap();
 
-    let now = chrono::Utc::now();
+    let now = jiff::Timestamp::now();
     let limit = Limit::MAX;
     let filter = Condition::lt(GameFields::first_release_date, now)
         .and(Condition::any_of(

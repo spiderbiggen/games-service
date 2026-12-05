@@ -6,8 +6,8 @@ pub use list::{ListQuery, SortField, SortOrder, list};
 
 use crate::models::GameRow;
 use crate::{Error, Result};
-use chrono::{DateTime, Utc};
 use domain::{Game, GameId};
+use jiff::Timestamp;
 use sqlx::PgPool;
 use sqlx::postgres::PgQueryResult;
 use std::num::NonZeroU32;
@@ -29,11 +29,11 @@ struct UpsertRow<'a> {
     platform_ids: &'a [u32],
     game_mode_ids: &'a [u32],
     theme_ids: &'a [u32],
-    first_release_date: DateTime<Utc>,
+    first_release_date: Timestamp,
     total_rating: Option<f64>,
     total_rating_count: Option<u32>,
-    created_at: DateTime<Utc>,
-    updated_at: DateTime<Utc>,
+    created_at: Timestamp,
+    updated_at: Timestamp,
 }
 
 impl<'a> From<&'a Game> for UpsertRow<'a> {
