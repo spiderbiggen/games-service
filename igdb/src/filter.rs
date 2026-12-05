@@ -413,13 +413,13 @@ impl<Q> Condition<Q> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{DateTime, Utc};
     use igdb_types::{FranchiseId, Game, GameFields, GameId, GameModeId, GameTypeId, GenreId};
+    use jiff::Timestamp;
     use std::num::NonZeroU32;
     use std::ops::Not;
 
-    fn time(secs: i64) -> DateTime<Utc> {
-        DateTime::from_timestamp(secs, 0).unwrap()
+    fn time(secs: i64) -> Timestamp {
+        Timestamp::from_second(secs).unwrap()
     }
 
     #[test]

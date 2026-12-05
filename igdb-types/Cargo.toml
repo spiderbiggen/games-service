@@ -7,7 +7,7 @@ edition = "2024"
 igdb-core = { path = "../igdb-core" }
 igdb-derive = { path = "../igdb-derive" }
 
-chrono.workspace = true
+jiff.workspace = true
 serde.workspace = true
 url.workspace = true
 uuid.workspace = true

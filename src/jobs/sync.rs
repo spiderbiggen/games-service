@@ -2,9 +2,9 @@
 
 use super::{collections, games, popularity, reference};
 use crate::state::AppState;
-use chrono::Utc;
 use data::PgPool;
 use igdb::Igdb;
+use jiff::Timestamp;
 use std::time::Duration;
 use tracing::{error, info};
 
@@ -51,7 +51,7 @@ pub async fn run_sync(igdb: &Igdb, pool: &PgPool) -> anyhow::Result<()> {
     }
 
     let since = data::sync_state::last_games_sync_at(pool).await?;
-    let sync_started_at = Utc::now();
+    let sync_started_at = Timestamp::now();
 
     match since {
         None => info!("starting full sync (no prior sync recorded)"),

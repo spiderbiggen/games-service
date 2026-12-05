@@ -141,6 +141,22 @@ mod tests {
     }
 
     #[test]
+    fn serialized_game_timestamps_are_rfc3339_in_utc() {
+        let game = game_from_igdb(igdb_game(json!({
+            "first_release_date": -362_793_600,
+            "created_at": 0,
+            "updated_at": 1_431_993_600,
+        })))
+        .unwrap();
+
+        let serialized = serde_json::to_value(game).unwrap();
+
+        assert_eq!(serialized["first_release_date"], "1958-07-04T00:00:00Z");
+        assert_eq!(serialized["created_at"], "1970-01-01T00:00:00Z");
+        assert_eq!(serialized["updated_at"], "2015-05-19T00:00:00Z");
+    }
+
+    #[test]
     fn serialized_game_leaves_out_fields_without_a_value() {
         let game = game_from_igdb(igdb_game(json!({}))).unwrap();
 

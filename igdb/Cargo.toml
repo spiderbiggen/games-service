@@ -15,7 +15,6 @@ governor = "0.10.4"
 reqwest = { version = "0.13", features = ["json", "form", "gzip", "brotli"] }
 
 # Workspace dependencies
-chrono.workspace = true
 rustc-hash.workspace = true
 serde.workspace = true
 thiserror.workspace = true
@@ -27,5 +26,6 @@ serde_json.workspace = true
 
 [dev-dependencies]
 dotenv = "0.15.0"
+jiff.workspace = true
 tokio = { version = "1", features = ["test-util", "macros"] }
 

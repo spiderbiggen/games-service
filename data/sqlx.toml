@@ -1,0 +1,4 @@
+# sqlx has no jiff support of its own, so the query macros use the jiff-sqlx wrapper.
+# The type name is case-sensitive.
+[macros.type-overrides]
+'TIMESTAMPTZ' = "jiff_sqlx::Timestamp"

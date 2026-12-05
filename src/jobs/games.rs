@@ -2,13 +2,13 @@
 
 use crate::convert::game_from_igdb;
 use crate::retry;
-use chrono::{DateTime, Utc};
 use data::PgPool;
 use igdb::filter::Condition;
 use igdb::models::{
     Game as IgdbGame, GameFields, GameId as IgdbGameId, GameTypeId as IgdbGameTypeId,
 };
 use igdb::{Filter, Igdb, Limit, QueryBuilder, QueryFields};
+use jiff::Timestamp;
 use std::collections::VecDeque;
 use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -43,11 +43,11 @@ const GAME_FIELDS: &[GameFields] = &[
 pub(super) async fn sync_games(
     igdb: &Igdb,
     pool: &PgPool,
-    since: Option<DateTime<Utc>>,
+    since: Option<Timestamp>,
 ) -> anyhow::Result<()> {
     let limit = Limit::MAX;
     // Fixed for the whole sync, so that every page matches the same games.
-    let now = Utc::now();
+    let now = Timestamp::now();
 
     let first_query = games_page_query(since, now, IdRange::ALL, limit);
     let first_page = retry::igdb_request(|| igdb.query(&first_query)).await?;
@@ -199,8 +199,8 @@ where
 
 /// Builds the query for the first page of games to sync within `range`.
 fn games_page_query(
-    since: Option<DateTime<Utc>>,
-    now: DateTime<Utc>,
+    since: Option<Timestamp>,
+    now: Timestamp,
     range: IdRange,
     limit: Limit,
 ) -> QueryBuilder<IgdbGame> {
@@ -220,7 +220,7 @@ fn games_page_query(
 }
 
 /// Builds the query for the game to sync with the highest id.
-fn highest_game_query(since: Option<DateTime<Utc>>, now: DateTime<Utc>) -> QueryBuilder<IgdbGame> {
+fn highest_game_query(since: Option<Timestamp>, now: Timestamp) -> QueryBuilder<IgdbGame> {
     game_query()
         .filter(&games_filter(since, now))
         .sort_desc(&GameFields::Id)
@@ -239,7 +239,7 @@ fn game_query() -> QueryBuilder<IgdbGame> {
 /// With `since` set, this matches games updated or released since then. The release
 /// check is needed because unreleased games are excluded, and reaching the release
 /// date does not necessarily change `updated_at`.
-fn games_filter(since: Option<DateTime<Utc>>, now: DateTime<Utc>) -> Filter<IgdbGame> {
+fn games_filter(since: Option<Timestamp>, now: Timestamp) -> Filter<IgdbGame> {
     let filter = eligible_games_filter(now);
 
     match since {
@@ -253,14 +253,14 @@ fn games_filter(since: Option<DateTime<Utc>>, now: DateTime<Utc>) -> Filter<Igdb
 
 /// Matches the games that belong in the database: released, of a synced game type
 /// and not a version of another game.
-fn eligible_games_filter(now: DateTime<Utc>) -> Filter<IgdbGame> {
+fn eligible_games_filter(now: Timestamp) -> Filter<IgdbGame> {
     Condition::lt(GameFields::first_release_date, now)
         .and(Condition::any_of(GameFields::game_type, SYNCED_GAME_TYPES))
         .and(Condition::is_null(GameFields::version_parent))
 }
 
 /// Matches the game with `id`, only if it is eligible to be synced.
-fn single_game_filter(id: NonZeroU32, now: DateTime<Utc>) -> Filter<IgdbGame> {
+fn single_game_filter(id: NonZeroU32, now: Timestamp) -> Filter<IgdbGame> {
     Condition::eq(GameFields::id, IgdbGameId(id)).and(eligible_games_filter(now))
 }
 
@@ -299,7 +299,7 @@ pub(crate) async fn sync_single_game(
     pool: &PgPool,
     id: NonZeroU32,
 ) -> anyhow::Result<()> {
-    let filter = single_game_filter(id, Utc::now());
+    let filter = single_game_filter(id, Timestamp::now());
     let builder = game_query().filter(&filter);
 
     let mut games = retry::igdb_request(|| igdb.query(&builder)).await?;
@@ -320,8 +320,8 @@ pub(crate) async fn sync_single_game(
 mod tests {
     use super::*;
 
-    fn timestamp(secs: i64) -> DateTime<Utc> {
-        DateTime::from_timestamp(secs, 0).unwrap()
+    fn timestamp(secs: i64) -> Timestamp {
+        Timestamp::from_second(secs).unwrap()
     }
 
     #[test]
